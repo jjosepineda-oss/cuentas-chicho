@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cuentas">
+<meta name="theme-color" content="#0b1320">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Cuentas Chicho</title>
+<style>
+  :root { --bg:#0b1320; --card:#15203a; --line:#24324f; --tx:#e8eef8; --mut:#8ea0bf; --ok:#2ecc8f; --warn:#f5a524; --bad:#ff5d5d; --acc:#3d8bfd; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--tx); font:16px/1.4 -apple-system, system-ui, sans-serif;
+         padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+  h1 { font-size:22px; margin:4px 0 14px; } h2 { font-size:15px; color:var(--mut); margin:22px 0 8px; font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; color:#fff; background:var(--acc); font-weight:600; margin-top:8px; }
+  button.sec { background:var(--line); } button.ok { background:var(--ok); color:#06231a; }
+  label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
+  input, select, textarea { width:100%; font:inherit; color:var(--tx); background:#0e1830; border:1px solid var(--line); border-radius:10px; padding:11px; }
+  textarea { min-height:110px; font-size:14px; }
+  .fila { display:flex; gap:8px; } .fila > * { flex:1; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; } .chip { flex:1; text-align:center; padding:10px 6px; border-radius:10px; background:#0e1830; border:1px solid var(--line); font-size:14px; }
+  .chip.on { background:var(--acc); border-color:var(--acc); }
+  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .kpi b { display:block; font-size:19px; } .kpi span { font-size:12px; color:var(--mut); }
+  .mov { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; } .mov:last-child { border:0; }
+  .mut { color:var(--mut); font-size:12px; } .aviso { color:var(--warn); font-size:13px; margin-top:6px; }
+  .diag div { display:flex; justify-content:space-between; font-size:13px; padding:4px 0; }
+  .si { color:var(--ok); } .no { color:var(--bad); }
+  #candado { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; justify-content:center; padding:32px; z-index:9; }
+  #candado h1 { text-align:center; font-size:26px; } .oculto { display:none !important; }
+  #toast { position:fixed; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 16px); background:#000c; padding:12px; border-radius:12px; text-align:center; opacity:0; transition:.3s; pointer-events:none; }
+</style>
+</head>
+<body>
+
+<div id="candado">
+  <h1>🔒 Cuentas</h1>
+  <p class="mut" style="text-align:center" id="candadoTxt">Desbloquea con Face ID</p>
+  <button id="btnDesbloquear">Desbloquear con Face ID</button>
+  <button class="sec oculto" id="btnSaltar">Entrar sin Face ID (solo prototipo)</button>
+  <p class="aviso" id="candadoErr"></p>
+</div>
+
+<h1>Cuentas · prototipo</h1>
+
+<div class="card">
+  <div class="kpis">
+    <div class="kpi"><span>Gastos del mes</span><b id="kGastos">$0</b></div>
+    <div class="kpi"><span>Ingresos del mes</span><b id="kIngresos">$0</b></div>
+    <div class="kpi"><span>Ismocol por cobrar</span><b id="kIsmocol" style="color:var(--warn)">$0</b></div>
+    <div class="kpi"><span>Movimientos</span><b id="kMovs">0</b></div>
+  </div>
+</div>
+
+<button id="btnPegar">📋 Pegar recibo del Atajo</button>
+<button class="sec" id="btnDigitar">✍️ Digitar a mano</button>
+
+<div class="card oculto" id="form">
+  <div class="chips" id="cTipo"><div class="chip on" data-v="Gasto">Gasto</div><div class="chip" data-v="Ingreso">Ingreso</div></div>
+  <label>Valor</label><input id="fValor" inputmode="numeric" placeholder="$0">
+  <p class="aviso oculto" id="fAvisoValor">Revisa el valor: no encontré la palabra "total" en el recibo.</p>
+  <label>Concepto</label><input id="fConcepto" placeholder="Ej: almuerzo">
+  <div class="fila"><div><label>Fecha</label><input id="fFecha" type="date"></div></div>
+  <label>Grupo</label>
+  <div class="chips" id="cGrupo"><div class="chip on" data-v="Personal">Personal</div><div class="chip" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div></div>
+  <div id="bloqueIsmocol" class="oculto">
+    <label>Estado Ismocol</label>
+    <div class="chips" id="cEstado"><div class="chip on" data-v="Por cobrar">Por cobrar</div><div class="chip" data-v="Pagado">Pagado</div></div>
+  </div>
+  <label>Cuenta</label>
+  <div class="chips" id="cCuenta"><div class="chip on" data-v="Efectivo">Efectivo</div><div class="chip" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
+  <details style="margin-top:10px"><summary class="mut">Texto leído del recibo</summary><textarea id="fTexto" placeholder="Si el botón Pegar no funcionó, mantén presionado aquí y elige Pegar"></textarea>
+  <button class="sec" id="btnReleer">Volver a leer este texto</button></details>
+  <button class="ok" id="btnGuardar">Guardar</button>
+  <button class="sec" id="btnCancelar">Cancelar</button>
+</div>
+
+<h2>Últimos movimientos</h2>
+<div class="card" id="lista"><p class="mut">Todavía no hay movimientos.</p></div>
+
+<h2>Diagnóstico del prototipo</h2>
+<div class="card diag" id="diag"></div>
+<button class="sec" id="btnCopiarDiag">Copiar diagnóstico</button>
+<button class="sec" id="btnBorrarFace">Reiniciar Face ID</button>
+
+<div id="toast"></div>
+
+<script src="lector.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const money = n => '$' + Math.round(n || 0).toLocaleString('es-CO');
+const toast = t => { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(e._t); e._t = setTimeout(() => e.style.opacity = 0, 2600); };
+const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const standalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const log = {}; // resultados de las pruebas para el diagnóstico
+
+// ---------- Base de datos local (IndexedDB) ----------
+let db;
+function abrirDB() {
+  return new Promise((ok, mal) => {
+    const r = indexedDB.open('cuentas-chicho', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('movs', { keyPath: 'id' });
+    r.onsuccess = () => { db = r.result; ok(); };
+    r.onerror = () => mal(r.error);
+  });
+}
+const todos = () => new Promise(ok => { const q = db.transaction('movs').objectStore('movs').getAll(); q.onsuccess = () => ok(q.result || []); });
+const guardar = m => new Promise(ok => { const t = db.transaction('movs', 'readwrite'); t.objectStore('movs').put(m); t.oncomplete = ok; });
+
+// ---------- Face ID (WebAuthn) ----------
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const deB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const azar = n => crypto.getRandomValues(new Uint8Array(n));
+function credGuardada() { try { return localStorage.getItem('faceid-cred'); } catch (e) { return null; } }
+
+async function registrarFace() {
+  const cred = await navigator.credentials.create({ publicKey: {
+    challenge: azar(32), rp: { name: 'Cuentas Chicho', id: location.hostname },
+    user: { id: azar(16), name: 'chicho', displayName: 'Chicho' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+    timeout: 60000 } });
+  localStorage.setItem('faceid-cred', b64(cred.rawId));
+}
+async function verificarFace() {
+  await navigator.credentials.get({ publicKey: {
+    challenge: azar(32), rpId: location.hostname, userVerification: 'required', timeout: 60000,
+    allowCredentials: [{ type: 'public-key', id: deB64(credGuardada()) }] } });
+}
+function abrirCandado() {
+  $('candado').classList.remove('oculto');
+  $('candadoTxt').textContent = credGuardada() ? 'Desbloquea con Face ID' : 'Primera vez: activa Face ID para esta app';
+  $('btnDesbloquear').textContent = credGuardada() ? 'Desbloquear con Face ID' : 'Activar Face ID';
+}
+$('btnDesbloquear').onclick = async () => {
+  $('candadoErr').textContent = '';
+  try {
+    if (!window.PublicKeyCredential) throw new Error('Este navegador no soporta Face ID para web');
+    if (!credGuardada()) { await registrarFace(); log.faceRegistro = 'OK'; }
+    await verificarFace(); log.faceDesbloqueo = 'OK';
+    $('candado').classList.add('oculto'); toast('Desbloqueado');
+  } catch (e) {
+    log.faceError = e.name + ': ' + e.message;
+    $('candadoErr').textContent = 'No se pudo: ' + e.message;
+    $('btnSaltar').classList.remove('oculto');
+  }
+  pintarDiag();
+};
+$('btnSaltar').onclick = () => $('candado').classList.add('oculto');
+$('btnBorrarFace').onclick = () => { localStorage.removeItem('faceid-cred'); toast('Face ID reiniciado'); abrirCandado(); };
+// Volver a bloquear si la app pasa 2 minutos en segundo plano.
+let salida = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) salida = Date.now();
+  else if (salida && Date.now() - salida > 120000) abrirCandado();
+});
+
+// ---------- Formulario ----------
+function chips(id, valor) {
+  const c = $(id);
+  if (valor !== undefined) [...c.children].forEach(x => x.classList.toggle('on', x.dataset.v === valor));
+  return c.querySelector('.on').dataset.v;
+}
+['cTipo', 'cGrupo', 'cEstado', 'cCuenta'].forEach(id => $(id).onclick = e => {
+  if (!e.target.dataset.v) return; chips(id, e.target.dataset.v);
+  $('bloqueIsmocol').classList.toggle('oculto', chips('cGrupo') !== 'Ismocol');
+});
+$('fValor').oninput = e => { const n = e.target.value.replace(/\D/g, ''); e.target.value = n ? Number(n).toLocaleString('es-CO') : ''; };
+
+function abrirForm(datos = {}) {
+  $('form').classList.remove('oculto');
+  $('fValor').value = datos.valor ? datos.valor.toLocaleString('es-CO') : '';
+  $('fConcepto').value = datos.comercio || '';
+  $('fFecha').value = datos.fecha || hoy();
+  $('fAvisoValor').classList.toggle('oculto', !(datos.valor && datos.valorSeguro === false));
+  chips('cTipo', datos.ingreso ? 'Ingreso' : 'Gasto');
+  if (datos.cuenta) chips('cCuenta', datos.cuenta);
+  $('form').scrollIntoView({ behavior: 'smooth' });
+}
+function leerYLlenar(texto) {
+  const r = leerRecibo(texto);
+  log.lectura = JSON.stringify(r);
+  abrirForm(r);
+  $('fTexto').value = texto;
+  toast(r.valor ? 'Leí ' + money(r.valor) + ' — revisa y guarda' : 'No encontré el valor: escríbelo');
+  pintarDiag();
+}
+$('btnDigitar').onclick = () => { $('fTexto').value = ''; abrirForm(); };
+$('btnCancelar').onclick = () => $('form').classList.add('oculto');
+$('btnReleer').onclick = () => leerYLlenar($('fTexto').value);
+$('btnPegar').onclick = async () => {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.readText) throw new Error('Portapapeles no disponible');
+    const t = await navigator.clipboard.readText();
+    log.pegar = t ? 'OK (' + t.length + ' caracteres)' : 'Vacío';
+    if (!t) { toast('El portapapeles está vacío. Corre el Atajo primero.'); pintarDiag(); return; }
+    leerYLlenar(t);
+  } catch (e) {
+    log.pegar = 'FALLA ' + e.name + ': ' + e.message;
+    abrirForm(); $('fTexto').closest('details').open = true;
+    toast('No pude leer el portapapeles: pega el texto abajo');
+    pintarDiag();
+  }
+};
+$('btnGuardar').onclick = async () => {
+  const valor = Number($('fValor').value.replace(/\D/g, ''));
+  if (!valor) return toast('Escribe el valor');
+  const grupo = chips('cGrupo');
+  await guardar({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), tipo: chips('cTipo'), valor,
+    concepto: $('fConcepto').value.trim(), fecha: $('fFecha').value || hoy(), grupo, cuenta: chips('cCuenta'),
+    estado: grupo === 'Ismocol' ? chips('cEstado') : '', textoRecibo: $('fTexto').value, sincronizado: false, creado: new Date().toISOString() });
+  $('form').classList.add('oculto'); toast('Guardado en el teléfono'); pintar();
+};
+
+// ---------- Pantalla ----------
+async function pintar() {
+  const movs = (await todos()).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
+  const mes = hoy().slice(0, 7); let g = 0, i = 0, ism = 0;
+  movs.forEach(m => {
+    if (m.fecha.startsWith(mes)) m.tipo === 'Ingreso' ? i += m.valor : g += m.valor;
+    if (m.grupo === 'Ismocol' && m.estado === 'Por cobrar') ism += m.valor;
+  });
+  $('kGastos').textContent = money(g); $('kIngresos').textContent = money(i); $('kIsmocol').textContent = money(ism); $('kMovs').textContent = movs.length;
+  $('lista').innerHTML = movs.length ? movs.slice(0, 15).map(m => '<div class="mov"><div>' + esc(m.concepto || m.grupo) +
+    '<div class="mut">' + m.fecha + ' · ' + m.grupo + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta + '</div></div><b>' +
+    (m.tipo === 'Ingreso' ? '+' : '−') + money(m.valor) + '</b></div>').join('') : '<p class="mut">Todavía no hay movimientos.</p>';
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function pintarDiag() {
+  const filas = [
+    ['Abierta desde el ícono (instalada)', standalone()],
+    ['Con internet', navigator.onLine],
+    ['Funciona sin internet (caché)', log.sw === 'OK'],
+    ['Face ID disponible', !!window.PublicKeyCredential],
+    ['Face ID registrado', !!credGuardada()],
+    ['Último desbloqueo Face ID', log.faceDesbloqueo || (log.faceError ? 'FALLA' : '—')],
+    ['Pegar del Atajo', log.pegar || '—'],
+  ];
+  $('diag').innerHTML = filas.map(([k, v]) => '<div><span>' + k + '</span><b class="' + (v === true || /^OK/.test(v) ? 'si' : v === false || /FALLA/.test(v) ? 'no' : '') + '">' +
+    (v === true ? 'Sí' : v === false ? 'No' : esc(v)) + '</b></div>').join('') + (log.faceError ? '<p class="mut">' + esc(log.faceError) + '</p>' : '');
+}
+$('btnCopiarDiag').onclick = async () => {
+  const txt = JSON.stringify({ standalone: standalone(), online: navigator.onLine, ua: navigator.userAgent, ...log }, null, 1);
+  try { await navigator.clipboard.writeText(txt); toast('Diagnóstico copiado: pégalo en el chat'); } catch (e) { toast('No se pudo copiar'); }
+};
+addEventListener('online', pintarDiag); addEventListener('offline', pintarDiag);
+
+// ---------- Arranque ----------
+(async () => {
+  await abrirDB(); pintar(); pintarDiag(); abrirCandado();
+  if ('serviceWorker' in navigator) {
+    try { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; log.sw = 'OK'; } catch (e) { log.sw = 'FALLA ' + e.message; }
+    pintarDiag();
+  }
+})();
+</script>
+</body>
+</html>
