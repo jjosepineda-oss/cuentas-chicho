@@ -63,6 +63,18 @@
     return m ? m[1].replace(/\s/g, '') : '';
   }
 
+  // Número de factura: "Factura electrónica de venta No. FE-998", "Factura POS 12345", "No. Factura: SETP990001"
+  function leerFactura(texto) {
+    const lineas = texto.split('\n');
+    for (const l of lineas) {
+      if (!/factura|fact\.|tiquete|ticket|comprobante\s*n/i.test(l) || /resoluci|autoriza|rango|desde|hasta/i.test(l)) continue;
+      const m = l.match(/(?:n[o°º]?\.?|n[uú]m(?:ero)?\.?|#|:)\s*([A-Z]{0,6}[- ]?\d{2,12})\b/i) || l.match(/\b((?:FE|FEV|FV|SETP|POS|FAC)[- ]?\d{2,12})\b/i);
+      if (m) return m[1].replace(/\s+/g, '').toUpperCase();
+    }
+    const m = texto.match(/\b((?:FE|FEV|FV|SETP)[- ]?\d{3,12})\b/);
+    return m ? m[1].replace(/\s+/g, '') : '';
+  }
+
   function leerCuenta(texto) {
     if (/nequi/i.test(texto)) return 'Nequi';
     if (/bancolombia/i.test(texto)) return 'Bancolombia';
@@ -90,6 +102,7 @@
       fecha: leerFecha(t),
       comercio: leerComercio(lineas),
       nit: leerNit(t),
+      factura: leerFactura(t),
       cuenta: leerCuenta(t),
       ingreso: /te\s*(envi|lleg|recib)|recibiste|abono\s*recibido|consignaci[oó]n\s*recibida/i.test(t)
     };

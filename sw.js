@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin internet. Los datos viven en IndexedDB, no aquí.
-const CACHE = 'cuentas-chicho-v4';
-const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'app.js', 'lector.js', 'xlsx.mini.min.js', 'manifest.webmanifest',
+const CACHE = 'cuentas-chicho-v6';
+const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'app.js', 'lector.js', 'xlsx.mini.min.js', 'legalizar.js', 'pdf.min.js', 'pdf.worker.min.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

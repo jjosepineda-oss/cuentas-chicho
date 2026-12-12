@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=1.1.1">
+<link rel="stylesheet" href="estilos.css?v=1.3.0">
 </head>
 <body>
 
@@ -47,7 +47,11 @@
   </div>
   <div class="card" id="barrasGrupo"></div>
 
-  <button id="btnPegar">📋 Pegar recibo del Atajo</button>
+  <button id="btnFotoRecibo">📷 Foto del recibo</button>
+  <input type="file" id="fileCamara" accept="image/*" capture="environment" class="oculto">
+  <div class="fila">
+    <button class="sec" id="btnPegar">📋 Pegar del Atajo</button>
+  </div>
   <div class="fila">
     <button class="sec" id="btnDigitar">✍️ Digitar</button>
     <button class="sec" id="btnTraslado">🔁 Traslado</button>
@@ -76,6 +80,7 @@
   <input id="buscar" placeholder="Buscar concepto…" style="margin-top:8px">
   <div class="card" id="listaMovs" style="margin-top:10px"></div>
   <button class="sec" id="btnExcelMes">⬇️ Exportar este mes a Excel</button>
+  <button class="sec" id="btnExcelRenta">🧾 Excel del año para renta</button>
 </section>
 
 <!-- ===== ISMOCOL ===== -->
@@ -100,6 +105,23 @@
     <div class="chips" id="cCuentaPago"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
     <label class="check"><input type="checkbox" id="chkIngresoPago" checked> Registrar el ingreso del pago</label>
     <button class="ok" id="btnConfirmarPagado">Confirmar</button>
+  </div>
+  <h2>Legalizar con PDF</h2>
+  <div class="card">
+    <p class="mut">Sube el PDF (o varios) con los recibos. La app los lee, los compara con lo que tienes por legalizar en el subgrupo elegido arriba y te muestra qué coincide, qué difiere y qué falta.</p>
+    <button id="btnCargarPdf">📄 Cargar PDF de recibos</button>
+    <input type="file" id="filePdf" accept="application/pdf,.pdf" multiple class="oculto">
+    <p class="aviso oculto" id="pdfEstado"></p>
+  </div>
+  <div id="conciliacion" class="oculto">
+    <div class="card kpis">
+      <div class="kpi"><span>Total recibos (PDF)</span><b id="cTotRec">$0</b></div>
+      <div class="kpi"><span>Total registrado</span><b id="cTotReg">$0</b></div>
+      <div class="kpi"><span>Diferencia</span><b id="cDif">$0</b></div>
+      <div class="kpi"><span>Coinciden</span><b id="cCoinc">0</b></div>
+    </div>
+    <div class="card" id="cLista"></div>
+    <button class="ok" id="btnAdjuntarSoportes">📎 Adjuntar los recibos a sus gastos</button>
   </div>
   <div class="fila">
     <button class="sec" id="btnReporte">🧾 Reporte con soportes</button>
@@ -176,7 +198,12 @@
     <label>Valor</label><input class="dinero" id="fValor" inputmode="numeric" placeholder="$0">
     <p class="aviso oculto" id="fAvisoValor">Revisa el valor: el recibo no decía "total" claramente.</p>
     <p class="aviso oculto" id="fAvisoAlza"></p>
-    <label>Concepto</label><input id="fConcepto" placeholder="Ej: almuerzo">
+    <p class="aviso oculto" id="fLeyendo"></p>
+    <label>Concepto / proveedor</label><input id="fConcepto" placeholder="Ej: almuerzo">
+    <div class="fila" id="bloqueNit">
+      <div><label>NIT</label><input id="fNit" inputmode="numeric" placeholder="900.123.456-7"></div>
+      <div><label>N° factura</label><input id="fFactura" autocapitalize="characters" placeholder="FE-123"></div>
+    </div>
     <label>Fecha</label><input id="fFecha" type="date">
     <div id="bloqueGrupo">
       <label>Grupo</label>
@@ -184,6 +211,9 @@
       <div id="bloqueIsmocol" class="oculto">
         <label>Tipo de gasto Ismocol</label>
         <div class="chips" id="cSub"><div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div></div>
+        <label>Centro de costo</label>
+        <input id="fCentro" list="listaCentros" autocapitalize="characters" placeholder="Escribe o elige">
+        <datalist id="listaCentros"></datalist>
         <label>Estado Ismocol</label>
         <div class="chips" id="cEstado"><div class="chip on" data-v="Por cobrar">Por cobrar</div><div class="chip" data-v="Pagado">Pagado</div></div>
       </div>
@@ -238,8 +268,9 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=1.1.1"></script>
+<script src="lector.js?v=1.3.0"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="app.js?v=1.1.1"></script>
+<script src="app.js?v=1.3.0"></script>
+<script src="legalizar.js?v=1.3.0"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.1.1';
+const VERSION = '1.3.0';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -117,11 +117,12 @@ document.addEventListener('input', e => {
 });
 
 // ---------------- Hoja de movimiento ----------------
-let editando = null, fotoNueva = null, fotoQuitada = false, recPendiente = null, datosLectura = null;
+let hojaTurno = 0, editando = null, fotoNueva = null, fotoQuitada = false, recPendiente = null, datosLectura = null;
 function ajustarHoja() {
   const tipo = chips('cTipo');
   $('bloqueGrupo').classList.toggle('oculto', tipo === 'Traslado');
   $('bloqueDestino').classList.toggle('oculto', tipo !== 'Traslado');
+  $('bloqueNit').classList.toggle('oculto', tipo === 'Traslado');
   $('lblCuenta').textContent = tipo === 'Traslado' ? 'Desde la cuenta' : tipo === 'Ingreso' ? 'Entró a la cuenta' : 'Pagado con';
   $('bloqueIsmocol').classList.toggle('oculto', !(tipo === 'Gasto' && chips('cGrupo') === 'Ismocol'));
   $('lblPlantilla').classList.toggle('oculto', !!editando || tipo === 'Traslado');
@@ -139,6 +140,9 @@ async function abrirHoja(d = {}) {
   chips('cCuenta', d.cuenta || 'Efectivo');
   chips('cDestino', d.cuentaDestino || (d.cuenta === 'Bancolombia' ? 'Efectivo' : 'Bancolombia'));
   $('fTexto').value = d.textoRecibo || '';
+  $('fNit').value = d.nit || ''; $('fFactura').value = d.numFactura || ''; $('fCentro').value = d.centroCosto || '';
+  $('listaCentros').innerHTML = [...new Set(MOVS.map(m => m.centroCosto).filter(Boolean))].sort().map(c => '<option value="' + esc(c) + '">').join('');
+  $('fLeyendo').classList.add('oculto'); hojaTurno++; $('fFecha').dataset.auto = '';
   $('chkPlantilla').checked = false;
   $('fAvisoValor').classList.toggle('oculto', !(d._lectura && d._lectura.valor && d._lectura.valorSeguro === false));
   $('fAvisoDup').classList.add('oculto'); $('fAvisoAlza').classList.add('oculto');
@@ -147,7 +151,8 @@ async function abrirHoja(d = {}) {
   $('btnDespues').classList.toggle('oculto', !d._lectura);
   $('btnGuardar').dataset.forzar = '';
   const foto = editando && editando.tieneFoto ? await dbGet('fotos', editando.id) : null;
-  mostrarFoto(foto ? foto.blob : null);
+  if (d._foto) fotoNueva = d._foto;
+  mostrarFoto(d._foto || (foto ? foto.blob : null));
   ajustarHoja();
   $('hoja').classList.remove('oculto');
 }
@@ -201,17 +206,22 @@ function leerHoja() {
     cuentaDestino: tipo === 'Traslado' ? chips('cDestino') : '',
     estado: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cEstado') : '',
     subgrupo: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cSub') : (editando && editando.tipo === 'Ingreso' ? editando.subgrupo || '' : ''),
-    textoRecibo: $('fTexto').value
+    textoRecibo: $('fTexto').value,
+    nit: tipo === 'Traslado' ? '' : $('fNit').value.trim(), numFactura: tipo === 'Traslado' ? '' : $('fFactura').value.trim().toUpperCase(),
+    centroCosto: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? $('fCentro').value.trim().toUpperCase() : ''
   };
 }
 async function guardarHoja(revisar) {
   const d = leerHoja();
-  if (!d.valor) return toast('Escribe el valor');
+  const tieneFoto = fotoNueva || (editando && editando.tieneFoto && !fotoQuitada);
+  const porLeer = !d.valor && tieneFoto && !d.textoRecibo.trim();
+  if (!d.valor && !porLeer) return toast('Escribe el valor');
+  if (porLeer) revisar = true;
   if (d.tipo === 'Traslado' && d.cuenta === d.cuentaDestino) return toast('El traslado debe ser entre cuentas distintas');
   if (d.tipo === 'Gasto' && d.grupo === 'Ismocol' && !d.subgrupo) return toast('Elige Caja menor u Operacional');
   if (d.subgrupo && d.tipo === 'Gasto') try { localStorage.setItem('ultimoSub', d.subgrupo); } catch (e) {}
   // Duplicados: mismo valor y fecha (otro movimiento)
-  if (!$('btnGuardar').dataset.forzar) {
+  if (!$('btnGuardar').dataset.forzar && d.valor) {
     const dup = MOVS.find(m => m.valor === d.valor && m.fecha === d.fecha && m.tipo === d.tipo && (!editando || m.id !== editando.id));
     if (dup) {
       $('fAvisoDup').textContent = '⚠️ Ya existe un movimiento de ' + money(d.valor) + ' el ' + d.fecha + ' (' + (dup.concepto || dup.grupo) + '). Toca Guardar otra vez si no es repetido.';
@@ -220,7 +230,7 @@ async function guardarHoja(revisar) {
   }
   const ahora = new Date().toISOString();
   const m = Object.assign(editando ? { ...editando } : { id: nuevoId(), creado: ahora }, d, {
-    modificado: ahora, sincronizado: false, revisar: !!revisar,
+    modificado: ahora, sincronizado: false, revisar: !!revisar, porLeer,
     recurrenteId: recPendiente || (editando && editando.recurrenteId) || ''
   });
   if (fotoNueva) { await dbPut('fotos', { id: m.id, blob: fotoNueva }); m.tieneFoto = true; m.fotoSubida = false; }
@@ -235,7 +245,7 @@ async function guardarHoja(revisar) {
     await setCfg('plantillas', CONF.plantillas);
   }
   cerrarHoja(); await cargar(); pintar();
-  toast(revisar ? 'Guardado en "Por revisar"' : 'Guardado');
+  toast(porLeer ? 'Guardado. La foto se leerá sola cuando haya internet.' : revisar ? 'Guardado en "Por revisar"' : 'Guardado');
   sincronizar();
 }
 $('btnGuardar').onclick = () => guardarHoja(false);
@@ -252,7 +262,7 @@ $('btnEliminar').onclick = async () => {
 // ---------------- Pegar del Atajo ----------------
 function desdeTexto(texto) {
   const r = leerRecibo(texto);
-  abrirHoja({ valor: r.valor, concepto: r.comercio, fecha: r.fecha || hoy(), cuenta: r.cuenta || 'Efectivo',
+  abrirHoja({ valor: r.valor, concepto: r.comercio, fecha: r.fecha || hoy(), cuenta: r.cuenta || 'Efectivo', nit: r.nit, numFactura: r.factura,
     tipo: r.ingreso ? 'Ingreso' : 'Gasto', textoRecibo: texto, _lectura: r });
   toast(r.valor ? 'Leí ' + money(r.valor) + ' — revisa y guarda' : 'No encontré el valor: escríbelo');
 }
@@ -272,8 +282,69 @@ $('btnReleer').onclick = () => {
   if (r.comercio && !$('fConcepto').value) $('fConcepto').value = r.comercio;
   if (r.fecha) $('fFecha').value = r.fecha;
   if (r.cuenta) chips('cCuenta', r.cuenta);
+  if (r.nit) $('fNit').value = r.nit;
+  if (r.factura) $('fFactura').value = r.factura;
   toast(r.valor ? 'Leí ' + money(r.valor) : 'No encontré el valor');
 };
+
+// ---------------- Foto del recibo (lectura en tu Drive) ----------------
+const puedeLeerEnLinea = () => !!(CONF.sync.url && CONF.sync.token && navigator.onLine);
+async function leerFoto(blob) {
+  const j = await llamarServicio({ accion: 'ocr', data: await blobA64(blob) });
+  return j.texto || '';
+}
+function llenarVacios(r, texto) {
+  // Solo completa lo que el usuario no ha escrito.
+  if (r.valor && !num($('fValor').value)) $('fValor').value = r.valor.toLocaleString('es-CO');
+  if (r.comercio && !$('fConcepto').value.trim()) $('fConcepto').value = r.comercio;
+  if (r.fecha && $('fFecha').dataset.auto === '1') $('fFecha').value = r.fecha;
+  if (r.nit && !$('fNit').value.trim()) $('fNit').value = r.nit;
+  if (r.factura && !$('fFactura').value.trim()) $('fFactura').value = r.factura;
+  if (r.cuenta) chips('cCuenta', r.cuenta);
+  $('fTexto').value = texto;
+  $('fAvisoValor').classList.toggle('oculto', !(r.valor && r.valorSeguro === false));
+}
+$('btnFotoRecibo').onclick = () => $('fileCamara').click();
+$('fileCamara').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let blob; try { blob = await comprimir(f, 1800); } catch (err) { return toast('No pude abrir la foto'); }
+  await abrirHoja({ _foto: blob, _lectura: {} });
+  $('fFecha').dataset.auto = '1';
+  const aviso = $('fLeyendo'), turno = hojaTurno;
+  aviso.classList.remove('oculto');
+  if (!puedeLeerEnLinea()) {
+    aviso.textContent = CONF.sync.url ? '📶 Sin internet: guarda así y la foto se leerá sola al volver la señal.' : 'Para leer la foto conecta la hoja de Google en Ajustes. Mientras tanto, escribe los datos.';
+    return;
+  }
+  aviso.textContent = '⏳ Leyendo el recibo…';
+  try {
+    const texto = await leerFoto(blob);
+    if (turno !== hojaTurno) return; // el formulario ya cambió
+    const r = leerRecibo(texto); llenarVacios(r, texto);
+    aviso.textContent = r.valor ? '✓ Leído: revisa los datos y guarda.' : 'Leí la foto pero no encontré el valor: escríbelo.';
+  } catch (err) {
+    if (turno !== hojaTurno) return;
+    aviso.textContent = 'No se pudo leer ahora (' + err.message + '). Guarda y se intentará de nuevo.';
+  }
+};
+$('fFecha').addEventListener('input', () => { $('fFecha').dataset.auto = ''; });
+
+// Lee las fotos que quedaron pendientes por falta de internet.
+async function leerPendientes() {
+  const pend = (await dbTodos('movs')).filter(m => m.porLeer && m.tieneFoto);
+  for (const m of pend) {
+    const f = await dbGet('fotos', m.id); if (!f) continue;
+    const texto = await leerFoto(f.blob), r = leerRecibo(texto);
+    const act = await dbGet('movs', m.id); if (!act) continue;
+    Object.assign(act, {
+      valor: act.valor || r.valor || 0, fecha: r.fecha || act.fecha, concepto: act.concepto || r.comercio,
+      nit: act.nit || r.nit, numFactura: act.numFactura || r.factura, textoRecibo: texto,
+      porLeer: false, revisar: true, modificado: new Date().toISOString(), sincronizado: false
+    });
+    await dbPut('movs', act);
+  }
+  if (pend.length) { await cargar(); pintar(); toast(pend.length + ' foto(s) leída(s): revísalas en "Por revisar"'); }
+}
 
 // ---------------- Pagos fijos ----------------
 let recEditando = null;
@@ -369,13 +440,13 @@ async function compartirArchivo(blob, nombre, tipo) {
 }
 function filasExcel(lista) {
   return lista.map(m => ({ Fecha: m.fecha, Tipo: m.tipo, Grupo: m.grupo, 'Subgrupo Ismocol': m.subgrupo || '', Concepto: m.concepto, Valor: m.tipo === 'Gasto' ? -m.valor : m.valor,
-    Cuenta: m.cuenta, 'Hacia cuenta': m.cuentaDestino || '', 'Estado Ismocol': m.estado || '', 'Fecha pago Ismocol': m.fechaPago || '', 'Tiene soporte': m.tieneFoto ? 'Sí' : 'No' }));
+    Cuenta: m.cuenta, 'Hacia cuenta': m.cuentaDestino || '', NIT: m.nit || '', 'N° factura': m.numFactura || '', 'Centro de costo': m.centroCosto || '', 'Estado Ismocol': m.estado || '', 'Fecha pago Ismocol': m.fechaPago || '', 'Tiene soporte': m.tieneFoto ? 'Sí' : 'No' }));
 }
 async function exportarExcel(lista, hojaNombre, archivo) {
   if (!window.XLSX) return toast('Cargando Excel… intenta de nuevo');
   if (!lista.length) return toast('No hay movimientos para exportar');
   const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(filasExcel(lista));
-  ws['!cols'] = [{ wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 14 }, { wch: 34 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 10 }];
+  ws['!cols'] = [{ wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 14 }, { wch: 34 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 12 }, { wch: 14 }, { wch: 13 }, { wch: 13 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, ws, hojaNombre);
   const s = saldos();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(CUENTAS.map(c => ({ Cuenta: c, 'Saldo actual': s[c] }))), 'Saldos');
@@ -383,6 +454,23 @@ async function exportarExcel(lista, hojaNombre, archivo) {
   await compartirArchivo(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), archivo,
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
+$('btnExcelRenta').onclick = async () => {
+  if (!window.XLSX) return toast('Cargando Excel… intenta de nuevo');
+  const anio = mesVista.slice(0, 4), del = ordenar(MOVS.filter(m => m.fecha.startsWith(anio) && m.tipo !== 'Traslado')).reverse();
+  if (!del.length) return toast('No hay movimientos en ' + anio);
+  const wb = XLSX.utils.book_new();
+  const gastos = del.filter(m => m.tipo === 'Gasto'), ingresos = del.filter(m => m.tipo === 'Ingreso');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filasExcel(gastos)), 'Gastos ' + anio);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filasExcel(ingresos)), 'Ingresos ' + anio);
+  const porNit = {};
+  gastos.forEach(m => { const p = porNit[m.nit || 'Sin NIT'] = porNit[m.nit || 'Sin NIT'] || { NIT: m.nit || 'Sin NIT', Proveedor: m.concepto || '', Compras: 0, 'Con N° factura': 0, Total: 0 };
+    p.Compras++; if (m.numFactura) p['Con N° factura']++; p.Total += m.valor; });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.values(porNit).sort((a, b) => b.Total - a.Total)), 'Resumen por NIT');
+  const porGrupo = GRUPOS.map(g => ({ Grupo: g, Gastos: gastos.filter(m => m.grupo === g).reduce((t, m) => t + m.valor, 0), Ingresos: ingresos.filter(m => m.grupo === g).reduce((t, m) => t + m.valor, 0) }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(porGrupo), 'Resumen por grupo');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  await compartirArchivo(new Blob([buf]), 'Renta ' + anio + ' - Cuentas.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+};
 $('btnExcelMes').onclick = () => exportarExcel(ordenar(delMes(mesVista)).reverse(), 'Movimientos', 'Cuentas ' + mesVista + '.xlsx');
 $('btnExcelIsmocol').onclick = () => { const sub = chips('filtroSub');
   exportarExcel(ordenar(MOVS.filter(m => m.grupo === 'Ismocol' && (!sub || m.subgrupo === sub))).reverse(), 'Ismocol', 'Ismocol ' + (sub ? sub + ' ' : '') + hoy() + '.xlsx'); };
@@ -421,12 +509,13 @@ async function llamarServicio(cuerpo) {
   if (!j.ok) throw new Error(j.error || 'Respuesta inválida');
   return j;
 }
-const sinFoto = m => { const c = { ...m }; delete c.textoRecibo; delete c.sincronizado; delete c.fotoSubida; return c; };
+const sinFoto = m => { const c = { ...m }; delete c.textoRecibo; delete c.sincronizado; delete c.fotoSubida; delete c.porLeer; return c; };
 async function sincronizar(manual) {
   if (!CONF.sync.url || !CONF.sync.token) { pintarEstadoSync(); return; }
   if (!navigator.onLine) { pintarEstadoSync(); if (manual) toast('Sin internet: se sincroniza al volver la señal'); return; }
   if (sincronizando) return; sincronizando = true; pintarEstadoSync('Sincronizando…');
   try {
+    try { await leerPendientes(); } catch (e) { console.warn('Lectura pendiente falló', e.message); }
     const pend = MOVS.filter(m => !m.sincronizado);
     for (let i = 0; i < pend.length || (i === 0 && CONF.borrados.length); i += 200) {
       const lote = pend.slice(i, i + 200);
@@ -507,7 +596,7 @@ const filaMov = m => {
   const signo = m.tipo === 'Ingreso' ? '+' : m.tipo === 'Gasto' ? '−' : '';
   const color = m.tipo === 'Ingreso' ? 'verde' : m.tipo === 'Traslado' ? 'mut' : '';
   const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : m.grupo + (m.grupo === 'Ismocol' && m.subgrupo ? ' ' + m.subgrupo.toLowerCase() : '') + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
-  return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.tipo) +
+  return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.porLeer ? '⏳ ' : m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.tipo) +
     '</div><div class="mut">' + m.fecha.slice(8) + '/' + m.fecha.slice(5, 7) + ' · ' + det + (m.sincronizado ? '' : ' · ⏳') + '</div></div><b class="' + color + '">' + signo + money(m.valor).replace('−', '') + '</b></div>';
 };
 document.addEventListener('click', e => {
