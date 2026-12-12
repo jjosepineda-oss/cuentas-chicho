@@ -1,9 +1,11 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
+const SUBS = ['Caja menor', 'Operacional'];
+const ultimoSub = () => { try { return localStorage.getItem('ultimoSub') || 'Caja menor'; } catch (e) { return 'Caja menor'; } };
 
 const $ = id => document.getElementById(id);
 const money = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('es-CO');
@@ -77,7 +79,9 @@ function saldos() {
   return s;
 }
 const delMes = mes => MOVS.filter(m => m.fecha && m.fecha.startsWith(mes));
-const porCobrar = () => MOVS.filter(m => m.tipo === 'Gasto' && m.grupo === 'Ismocol' && m.estado === 'Por cobrar');
+const esGastoIsmocol = m => m.tipo === 'Gasto' && m.grupo === 'Ismocol';
+const porCobrar = sub => MOVS.filter(m => esGastoIsmocol(m) && m.estado === 'Por cobrar' && (!sub || m.subgrupo === sub));
+const sinClasificar = () => MOVS.filter(m => esGastoIsmocol(m) && !SUBS.includes(m.subgrupo));
 const ordenar = l => l.sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.creado || '').localeCompare(a.creado || ''));
 
 // ---------------- Navegación ----------------
@@ -99,9 +103,12 @@ function chips(id, valor) {
   if (valor !== undefined) [...c.children].forEach(x => x.classList.toggle('on', x.dataset.v === valor));
   const on = c.querySelector('.on'); return on ? on.dataset.v : '';
 }
-['cTipo', 'cGrupo', 'cEstado', 'cCuenta', 'cDestino', 'rGrupo', 'rCuenta', 'cCuentaPago', 'filtroGrupo'].forEach(id => $(id).addEventListener('click', e => {
+['cTipo', 'cGrupo', 'cSub', 'cEstado', 'cCuenta', 'cDestino', 'rGrupo', 'rSub', 'rCuenta', 'cCuentaPago', 'filtroGrupo', 'filtroSub'].forEach(id => $(id).addEventListener('click', e => {
   const ch = e.target.closest('.chip'); if (!ch) return; chips(id, ch.dataset.v);
-  if (id === 'filtroGrupo') pintarMovs(); else ajustarHoja();
+  if (id === 'filtroGrupo') pintarMovs();
+  else if (id === 'filtroSub') { seleccion.clear(); pintarIsmocol(); }
+  else if (id === 'rGrupo') $('bloqueRSub').classList.toggle('oculto', chips('rGrupo') !== 'Ismocol');
+  else ajustarHoja();
 }));
 document.addEventListener('input', e => {
   if (!e.target.classList.contains('dinero')) return;
@@ -128,6 +135,7 @@ async function abrirHoja(d = {}) {
   $('fFecha').value = d.fecha || hoy();
   chips('cGrupo', d.grupo || 'Personal');
   chips('cEstado', d.estado || 'Por cobrar');
+  chips('cSub', SUBS.includes(d.subgrupo) ? d.subgrupo : editando ? '' : ultimoSub());
   chips('cCuenta', d.cuenta || 'Efectivo');
   chips('cDestino', d.cuentaDestino || (d.cuenta === 'Bancolombia' ? 'Efectivo' : 'Bancolombia'));
   $('fTexto').value = d.textoRecibo || '';
@@ -192,6 +200,7 @@ function leerHoja() {
     grupo: tipo === 'Traslado' ? '' : chips('cGrupo'), cuenta: chips('cCuenta'),
     cuentaDestino: tipo === 'Traslado' ? chips('cDestino') : '',
     estado: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cEstado') : '',
+    subgrupo: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cSub') : (editando && editando.tipo === 'Ingreso' ? editando.subgrupo || '' : ''),
     textoRecibo: $('fTexto').value
   };
 }
@@ -199,6 +208,8 @@ async function guardarHoja(revisar) {
   const d = leerHoja();
   if (!d.valor) return toast('Escribe el valor');
   if (d.tipo === 'Traslado' && d.cuenta === d.cuentaDestino) return toast('El traslado debe ser entre cuentas distintas');
+  if (d.tipo === 'Gasto' && d.grupo === 'Ismocol' && !d.subgrupo) return toast('Elige Caja menor u Operacional');
+  if (d.subgrupo && d.tipo === 'Gasto') try { localStorage.setItem('ultimoSub', d.subgrupo); } catch (e) {}
   // Duplicados: mismo valor y fecha (otro movimiento)
   if (!$('btnGuardar').dataset.forzar) {
     const dup = MOVS.find(m => m.valor === d.valor && m.fecha === d.fecha && m.tipo === d.tipo && (!editando || m.id !== editando.id));
@@ -220,7 +231,7 @@ async function guardarHoja(revisar) {
     if (r) { r.ultimoValor = d.valor; await setCfg('recurrentes', CONF.recurrentes); }
   }
   if ($('chkPlantilla').checked && d.tipo !== 'Traslado') {
-    CONF.plantillas.push({ id: nuevoId(), nombre: d.concepto || d.grupo, tipo: d.tipo, valor: d.valor, grupo: d.grupo, cuenta: d.cuenta, estado: d.estado });
+    CONF.plantillas.push({ id: nuevoId(), nombre: d.concepto || d.grupo, tipo: d.tipo, valor: d.valor, grupo: d.grupo, subgrupo: d.subgrupo, cuenta: d.cuenta, estado: d.estado });
     await setCfg('plantillas', CONF.plantillas);
   }
   cerrarHoja(); await cargar(); pintar();
@@ -273,6 +284,8 @@ function abrirRec(r) {
   $('rValor').value = r && r.valor ? r.valor.toLocaleString('es-CO') : '';
   $('rDia').value = r ? r.dia : '';
   chips('rGrupo', r ? r.grupo : 'Casa'); chips('rCuenta', r ? r.cuenta : 'Bancolombia');
+  chips('rSub', r && r.subgrupo ? r.subgrupo : 'Caja menor');
+  $('bloqueRSub').classList.toggle('oculto', chips('rGrupo') !== 'Ismocol');
   $('btnEliminarRec').classList.toggle('oculto', !r); $('btnEliminarRec').dataset.confirmar = ''; $('btnEliminarRec').textContent = 'Eliminar pago fijo';
   $('hojaRec').classList.remove('oculto');
 }
@@ -282,7 +295,7 @@ $('hojaRec').onclick = e => { if (e.target.id === 'hojaRec') $('hojaRec').classL
 $('btnGuardarRec').onclick = async () => {
   const nombre = $('rNombre').value.trim(), dia = Math.min(31, Math.max(1, num($('rDia').value)));
   if (!nombre || !num($('rDia').value)) return toast('Escribe nombre y día');
-  const datos = { nombre, valor: num($('rValor').value), dia, grupo: chips('rGrupo'), cuenta: chips('rCuenta') };
+  const datos = { nombre, valor: num($('rValor').value), dia, grupo: chips('rGrupo'), cuenta: chips('rCuenta'), subgrupo: chips('rGrupo') === 'Ismocol' ? chips('rSub') : '' };
   if (recEditando) Object.assign(recEditando, datos); else CONF.recurrentes.push({ id: nuevoId(), ultimoValor: 0, ...datos });
   await setCfg('recurrentes', CONF.recurrentes);
   $('hojaRec').classList.add('oculto'); pintar(); toast('Pago fijo guardado');
@@ -314,22 +327,24 @@ $('btnConfirmarPagado').onclick = async () => {
     total += m.valor; await dbPut('movs', { ...m, estado: 'Pagado', fechaPago: hoy(), modificado: ahora, sincronizado: false });
   }
   if ($('chkIngresoPago').checked) {
-    await dbPut('movs', { id: nuevoId(), tipo: 'Ingreso', valor: total, concepto: 'Recobro Ismocol (' + seleccion.size + ' soportes)', fecha: hoy(),
-      grupo: 'Ismocol', cuenta: chips('cCuentaPago'), cuentaDestino: '', estado: '', creado: ahora, modificado: ahora, sincronizado: false });
+    const subs = [...new Set([...seleccion].map(id => (MOVS.find(x => x.id === id) || {}).subgrupo).filter(Boolean))];
+    await dbPut('movs', { id: nuevoId(), tipo: 'Ingreso', valor: total, concepto: 'Recobro Ismocol' + (subs.length === 1 ? ' ' + subs[0].toLowerCase() : '') + ' (' + seleccion.size + ' soportes)', fecha: hoy(),
+      grupo: 'Ismocol', subgrupo: subs.length === 1 ? subs[0] : '', cuenta: chips('cCuentaPago'), cuentaDestino: '', estado: '', creado: ahora, modificado: ahora, sincronizado: false });
   }
   const n = seleccion.size; seleccion.clear(); await cargar(); pintar(); toast(n + ' marcados como pagados (' + money(total) + ')'); sincronizar();
 };
 
 async function urlFoto(id) { const f = await dbGet('fotos', id); return f ? URL.createObjectURL(f.blob) : ''; }
 $('btnReporte').onclick = async () => {
-  const lista = ordenar(porCobrar()).reverse();
-  if (!lista.length) return toast('No hay gastos de Ismocol por cobrar');
+  const sub = chips('filtroSub');
+  const lista = ordenar(porCobrar(sub)).reverse();
+  if (!lista.length) return toast('No hay gastos por cobrar' + (sub ? ' en ' + sub : ''));
   const total = lista.reduce((s, m) => s + m.valor, 0);
-  let html = '<h2 style="color:#111;margin:10px 0 4px">Relación de gastos por recobrar — Ismocol</h2>' +
+  let html = '<h2 style="color:#111;margin:10px 0 4px">Relación de gastos por legalizar — Ismocol' + (sub ? ' · ' + sub : '') + '</h2>' +
     '<p style="margin:0 0 10px;font-size:12px">Generado el ' + hoy() + ' · ' + lista.length + ' gastos · Total ' + money(total) + '</p>' +
-    '<table><tr><th>#</th><th>Fecha</th><th>Concepto</th><th>Pagado con</th><th class="v">Valor</th></tr>' +
-    lista.map((m, i) => '<tr><td>' + (i + 1) + '</td><td>' + m.fecha + '</td><td>' + esc(m.concepto) + '</td><td>' + m.cuenta + '</td><td class="v">' + money(m.valor) + '</td></tr>').join('') +
-    '<tr><th colspan="4">Total</th><th class="v">' + money(total) + '</th></tr></table><div class="soportes">';
+    '<table><tr><th>#</th><th>Fecha</th><th>Concepto</th>' + (sub ? '' : '<th>Tipo</th>') + '<th>Pagado con</th><th class="v">Valor</th></tr>' +
+    lista.map((m, i) => '<tr><td>' + (i + 1) + '</td><td>' + m.fecha + '</td><td>' + esc(m.concepto) + '</td>' + (sub ? '' : '<td>' + esc(m.subgrupo || 'Sin clasificar') + '</td>') + '<td>' + m.cuenta + '</td><td class="v">' + money(m.valor) + '</td></tr>').join('') +
+    '<tr><th colspan="' + (sub ? 4 : 5) + '">Total</th><th class="v">' + money(total) + '</th></tr></table><div class="soportes">';
   for (let i = 0; i < lista.length; i++) {
     const m = lista[i]; if (!m.tieneFoto) continue;
     const u = await urlFoto(m.id);
@@ -353,14 +368,14 @@ async function compartirArchivo(blob, nombre, tipo) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return true;
 }
 function filasExcel(lista) {
-  return lista.map(m => ({ Fecha: m.fecha, Tipo: m.tipo, Grupo: m.grupo, Concepto: m.concepto, Valor: m.tipo === 'Gasto' ? -m.valor : m.valor,
+  return lista.map(m => ({ Fecha: m.fecha, Tipo: m.tipo, Grupo: m.grupo, 'Subgrupo Ismocol': m.subgrupo || '', Concepto: m.concepto, Valor: m.tipo === 'Gasto' ? -m.valor : m.valor,
     Cuenta: m.cuenta, 'Hacia cuenta': m.cuentaDestino || '', 'Estado Ismocol': m.estado || '', 'Fecha pago Ismocol': m.fechaPago || '', 'Tiene soporte': m.tieneFoto ? 'Sí' : 'No' }));
 }
 async function exportarExcel(lista, hojaNombre, archivo) {
   if (!window.XLSX) return toast('Cargando Excel… intenta de nuevo');
   if (!lista.length) return toast('No hay movimientos para exportar');
   const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(filasExcel(lista));
-  ws['!cols'] = [{ wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 34 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 10 }];
+  ws['!cols'] = [{ wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 14 }, { wch: 34 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, ws, hojaNombre);
   const s = saldos();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(CUENTAS.map(c => ({ Cuenta: c, 'Saldo actual': s[c] }))), 'Saldos');
@@ -369,7 +384,8 @@ async function exportarExcel(lista, hojaNombre, archivo) {
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 $('btnExcelMes').onclick = () => exportarExcel(ordenar(delMes(mesVista)).reverse(), 'Movimientos', 'Cuentas ' + mesVista + '.xlsx');
-$('btnExcelIsmocol').onclick = () => exportarExcel(ordenar(MOVS.filter(m => m.grupo === 'Ismocol')).reverse(), 'Ismocol', 'Ismocol ' + hoy() + '.xlsx');
+$('btnExcelIsmocol').onclick = () => { const sub = chips('filtroSub');
+  exportarExcel(ordenar(MOVS.filter(m => m.grupo === 'Ismocol' && (!sub || m.subgrupo === sub))).reverse(), 'Ismocol', 'Ismocol ' + (sub ? sub + ' ' : '') + hoy() + '.xlsx'); };
 
 // ---------------- Copia de seguridad ----------------
 const blobA64 = b => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
@@ -473,7 +489,7 @@ $('btnGuardarSaldos').onclick = async () => {
 const filaMov = m => {
   const signo = m.tipo === 'Ingreso' ? '+' : m.tipo === 'Gasto' ? '−' : '';
   const color = m.tipo === 'Ingreso' ? 'verde' : m.tipo === 'Traslado' ? 'mut' : '';
-  const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : m.grupo + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
+  const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : m.grupo + (m.grupo === 'Ismocol' && m.subgrupo ? ' ' + m.subgrupo.toLowerCase() : '') + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
   return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.tipo) +
     '</div><div class="mut">' + m.fecha.slice(8) + '/' + m.fecha.slice(5, 7) + ' · ' + det + (m.sincronizado ? '' : ' · ⏳') + '</div></div><b class="' + color + '">' + signo + money(m.valor).replace('−', '') + '</b></div>';
 };
@@ -518,7 +534,7 @@ function pintarInicio() {
 $('plantillas').onclick = e => {
   const ch = e.target.closest('[data-p]'); if (!ch) return;
   const p = CONF.plantillas.find(x => x.id === ch.dataset.p); if (!p) return;
-  abrirHoja({ tipo: p.tipo, valor: p.valor, concepto: p.nombre, grupo: p.grupo, cuenta: p.cuenta, estado: p.estado });
+  abrirHoja({ tipo: p.tipo, valor: p.valor, concepto: p.nombre, grupo: p.grupo, subgrupo: p.subgrupo, cuenta: p.cuenta, estado: p.estado });
 };
 $('listaRecurrentes').onclick = e => {
   const pagar = e.target.closest('[data-pagar]');
@@ -526,7 +542,7 @@ $('listaRecurrentes').onclick = e => {
     const r = CONF.recurrentes.find(x => x.id === pagar.dataset.pagar);
     const [a, m] = mesVista.split('-').map(Number);
     const fecha = mesVista === hoy().slice(0, 7) ? hoy() : a + '-' + pad(m) + '-' + pad(Math.min(r.dia, new Date(a, m, 0).getDate()));
-    abrirHoja({ tipo: 'Gasto', valor: r.ultimoValor || r.valor, concepto: r.nombre, grupo: r.grupo, cuenta: r.cuenta, fecha, recurrenteId: r.id, estado: r.grupo === 'Ismocol' ? 'Por cobrar' : '' });
+    abrirHoja({ tipo: 'Gasto', valor: r.ultimoValor || r.valor, concepto: r.nombre, grupo: r.grupo, subgrupo: r.subgrupo, cuenta: r.cuenta, fecha, recurrenteId: r.id, estado: r.grupo === 'Ismocol' ? 'Por cobrar' : '' });
     return;
   }
   const f = e.target.closest('[data-r]'); if (f) abrirRec(CONF.recurrentes.find(x => x.id === f.dataset.r));
@@ -540,18 +556,22 @@ function pintarMovs() {
 $('buscar').oninput = pintarMovs;
 
 function pintarIsmocol() {
-  const pc = ordenar(porCobrar());
+  const sub = chips('filtroSub');
+  const pc = ordenar(porCobrar(sub));
   for (const id of [...seleccion]) if (!pc.find(m => m.id === id)) seleccion.delete(id);
   $('iPor').textContent = money(pc.reduce((t, m) => t + m.valor, 0));
-  const pagMes = MOVS.filter(m => m.grupo === 'Ismocol' && m.estado === 'Pagado' && (m.fechaPago || m.fecha).startsWith(mesVista));
+  const sc = ordenar(sinClasificar());
+  $('avisoSinClasificar').classList.toggle('oculto', !sc.length);
+  $('listaSinClasificar').innerHTML = sc.map(filaMov).join('');
+  const pagMes = MOVS.filter(m => esGastoIsmocol(m) && (!sub || m.subgrupo === sub) && m.estado === 'Pagado' && (m.fechaPago || m.fecha).startsWith(mesVista));
   $('iPag').textContent = money(pagMes.reduce((t, m) => t + m.valor, 0));
   $('listaPorCobrar').innerHTML = pc.length ? pc.map(m => '<div class="mov"><label class="check" style="margin:0;flex:1;min-width:0"><input type="checkbox" data-sel="' + m.id + '"' +
     (seleccion.has(m.id) ? ' checked' : '') + '><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + esc(m.concepto || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + '</div></div></label><b>' + money(m.valor) + '</b></div>').join('')
-    : '<p class="mut">Nada pendiente por cobrar.</p>';
+    : '<p class="mut">Nada pendiente por cobrar' + (sub ? ' en ' + sub.toLowerCase() : '') + '.</p>';
   const tSel = pc.filter(m => seleccion.has(m.id)).reduce((t, m) => t + m.valor, 0);
   $('iSelTxt').textContent = seleccion.size ? '· ' + seleccion.size + ' seleccionados (' + money(tSel) + ')' : '';
   $('formPagado').classList.toggle('oculto', !seleccion.size);
-  const pag = ordenar(MOVS.filter(m => m.grupo === 'Ismocol' && m.estado === 'Pagado')).slice(0, 15);
+  const pag = ordenar(MOVS.filter(m => esGastoIsmocol(m) && m.estado === 'Pagado' && (!sub || m.subgrupo === sub))).slice(0, 15);
   $('listaPagados').innerHTML = pag.length ? pag.map(filaMov).join('') : '<p class="mut">Aún no hay recobros pagados.</p>';
 }
 $('listaPorCobrar').onchange = e => {

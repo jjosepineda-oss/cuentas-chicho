@@ -80,9 +80,17 @@
 
 <!-- ===== ISMOCOL ===== -->
 <section class="vista oculto" id="v-ismocol">
-  <div class="card kpis">
+  <div class="chips" id="filtroSub">
+    <div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div><div class="chip" data-v="">Todos</div>
+  </div>
+  <div class="card kpis" style="margin-top:10px">
     <div class="kpi"><span>Por cobrar</span><b id="iPor" class="naranja">$0</b></div>
     <div class="kpi"><span>Pagado (este mes)</span><b id="iPag" class="verde">$0</b></div>
+  </div>
+  <div class="card oculto" id="avisoSinClasificar">
+    <b class="naranja">Gastos de Ismocol sin clasificar</b>
+    <p class="mut">Ábrelos y elige Caja menor u Operacional.</p>
+    <div id="listaSinClasificar"></div>
   </div>
   <h2>Por cobrar <span class="mut" id="iSelTxt"></span></h2>
   <div class="card" id="listaPorCobrar"></div>
@@ -163,6 +171,8 @@
       <label>Grupo</label>
       <div class="chips" id="cGrupo"><div class="chip on" data-v="Personal">Personal</div><div class="chip" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div></div>
       <div id="bloqueIsmocol" class="oculto">
+        <label>Tipo de gasto Ismocol</label>
+        <div class="chips" id="cSub"><div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div></div>
         <label>Estado Ismocol</label>
         <div class="chips" id="cEstado"><div class="chip on" data-v="Por cobrar">Por cobrar</div><div class="chip" data-v="Pagado">Pagado</div></div>
       </div>
@@ -198,6 +208,10 @@
     <label>Día de pago (1 a 31)</label><input id="rDia" inputmode="numeric" placeholder="15">
     <label>Grupo</label>
     <div class="chips" id="rGrupo"><div class="chip" data-v="Personal">Personal</div><div class="chip on" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div></div>
+    <div id="bloqueRSub" class="oculto">
+      <label>Tipo de gasto Ismocol</label>
+      <div class="chips" id="rSub"><div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div></div>
+    </div>
     <label>Cuenta</label>
     <div class="chips" id="rCuenta"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
     <button class="ok" id="btnGuardarRec">Guardar</button>
