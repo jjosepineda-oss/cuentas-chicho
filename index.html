@@ -10,254 +10,211 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<style>
-  :root { --bg:#0b1320; --card:#15203a; --line:#24324f; --tx:#e8eef8; --mut:#8ea0bf; --ok:#2ecc8f; --warn:#f5a524; --bad:#ff5d5d; --acc:#3d8bfd; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; background:var(--bg); color:var(--tx); font:16px/1.4 -apple-system, system-ui, sans-serif;
-         padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px); }
-  h1 { font-size:22px; margin:4px 0 14px; } h2 { font-size:15px; color:var(--mut); margin:22px 0 8px; font-weight:600; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
-  button { font:inherit; border:0; border-radius:12px; padding:14px; width:100%; color:#fff; background:var(--acc); font-weight:600; margin-top:8px; }
-  button.sec { background:var(--line); } button.ok { background:var(--ok); color:#06231a; }
-  label { display:block; font-size:13px; color:var(--mut); margin:10px 0 4px; }
-  input, select, textarea { width:100%; font:inherit; color:var(--tx); background:#0e1830; border:1px solid var(--line); border-radius:10px; padding:11px; }
-  textarea { min-height:110px; font-size:14px; }
-  .fila { display:flex; gap:8px; } .fila > * { flex:1; }
-  .chips { display:flex; gap:6px; flex-wrap:wrap; } .chip { flex:1; text-align:center; padding:10px 6px; border-radius:10px; background:#0e1830; border:1px solid var(--line); font-size:14px; }
-  .chip.on { background:var(--acc); border-color:var(--acc); }
-  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .kpi b { display:block; font-size:19px; } .kpi span { font-size:12px; color:var(--mut); }
-  .mov { display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; } .mov:last-child { border:0; }
-  .mut { color:var(--mut); font-size:12px; } .aviso { color:var(--warn); font-size:13px; margin-top:6px; }
-  .diag div { display:flex; justify-content:space-between; font-size:13px; padding:4px 0; }
-  .si { color:var(--ok); } .no { color:var(--bad); }
-  #candado { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; justify-content:center; padding:32px; z-index:9; }
-  #candado h1 { text-align:center; font-size:26px; } .oculto { display:none !important; }
-  #toast { position:fixed; left:16px; right:16px; bottom:calc(env(safe-area-inset-bottom) + 16px); background:#000c; padding:12px; border-radius:12px; text-align:center; opacity:0; transition:.3s; pointer-events:none; }
-</style>
+<link rel="stylesheet" href="estilos.css">
 </head>
 <body>
 
+<!-- Candado Face ID -->
 <div id="candado">
-  <h1>🔒 Cuentas</h1>
-  <p class="mut" style="text-align:center" id="candadoTxt">Desbloquea con Face ID</p>
+  <img src="icon-192.png" alt="" class="logo">
+  <h1>Cuentas</h1>
+  <p class="mut centro" id="candadoTxt">Desbloquea con Face ID</p>
   <button id="btnDesbloquear">Desbloquear con Face ID</button>
-  <button class="sec oculto" id="btnSaltar">Entrar sin Face ID (solo prototipo)</button>
-  <p class="aviso" id="candadoErr"></p>
+  <p class="aviso centro" id="candadoErr"></p>
 </div>
 
-<h1>Cuentas · prototipo</h1>
+<header>
+  <div class="mesNav">
+    <button class="icono" id="mesAnt" aria-label="Mes anterior">‹</button>
+    <b id="mesTxt">Mes</b>
+    <button class="icono" id="mesSig" aria-label="Mes siguiente">›</button>
+  </div>
+  <span id="estadoSync" class="pildora">Sin sincronizar</span>
+</header>
 
-<div class="card">
-  <div class="kpis">
+<!-- ===== INICIO ===== -->
+<section class="vista" id="v-inicio">
+  <div class="card">
+    <span class="mut">Saldo total</span>
+    <b class="grande" id="kSaldo">$0</b>
+    <div class="cuentas" id="kCuentas"></div>
+  </div>
+  <div class="card kpis">
     <div class="kpi"><span>Gastos del mes</span><b id="kGastos">$0</b></div>
     <div class="kpi"><span>Ingresos del mes</span><b id="kIngresos">$0</b></div>
-    <div class="kpi"><span>Ismocol por cobrar</span><b id="kIsmocol" style="color:var(--warn)">$0</b></div>
-    <div class="kpi"><span>Movimientos</span><b id="kMovs">0</b></div>
+    <div class="kpi"><span>Ismocol por cobrar</span><b id="kIsmocol" class="naranja">$0</b></div>
+    <div class="kpi"><span>Balance del mes</span><b id="kBalance">$0</b></div>
+  </div>
+  <div class="card" id="barrasGrupo"></div>
+
+  <button id="btnPegar">📋 Pegar recibo del Atajo</button>
+  <div class="fila">
+    <button class="sec" id="btnDigitar">✍️ Digitar</button>
+    <button class="sec" id="btnTraslado">🔁 Traslado</button>
+  </div>
+
+  <div id="bloqueRevisar" class="oculto">
+    <h2>Por revisar <span class="contador" id="nRevisar">0</span></h2>
+    <div class="card" id="listaRevisar"></div>
+  </div>
+
+  <h2>Rápidos</h2>
+  <div class="chips scroll" id="plantillas"></div>
+  <p class="mut" id="sinPlantillas">Al guardar un gasto, marca "Guardar como rápido" para tenerlo aquí.</p>
+
+  <h2>Pagos fijos del mes</h2>
+  <div class="card" id="listaRecurrentes"></div>
+  <button class="sec" id="btnNuevoRec">+ Agregar pago fijo</button>
+</section>
+
+<!-- ===== MOVIMIENTOS ===== -->
+<section class="vista oculto" id="v-movs">
+  <div class="chips" id="filtroGrupo">
+    <div class="chip on" data-v="">Todos</div><div class="chip" data-v="Personal">Personal</div>
+    <div class="chip" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div>
+  </div>
+  <input id="buscar" placeholder="Buscar concepto…" style="margin-top:8px">
+  <div class="card" id="listaMovs" style="margin-top:10px"></div>
+  <button class="sec" id="btnExcelMes">⬇️ Exportar este mes a Excel</button>
+</section>
+
+<!-- ===== ISMOCOL ===== -->
+<section class="vista oculto" id="v-ismocol">
+  <div class="card kpis">
+    <div class="kpi"><span>Por cobrar</span><b id="iPor" class="naranja">$0</b></div>
+    <div class="kpi"><span>Pagado (este mes)</span><b id="iPag" class="verde">$0</b></div>
+  </div>
+  <h2>Por cobrar <span class="mut" id="iSelTxt"></span></h2>
+  <div class="card" id="listaPorCobrar"></div>
+  <div class="card oculto" id="formPagado">
+    <b>Marcar como pagados</b>
+    <label>¿A qué cuenta entró el pago?</label>
+    <div class="chips" id="cCuentaPago"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
+    <label class="check"><input type="checkbox" id="chkIngresoPago" checked> Registrar el ingreso del pago</label>
+    <button class="ok" id="btnConfirmarPagado">Confirmar</button>
+  </div>
+  <div class="fila">
+    <button class="sec" id="btnReporte">🧾 Reporte con soportes</button>
+    <button class="sec" id="btnExcelIsmocol">⬇️ Excel</button>
+  </div>
+  <h2>Pagados recientes</h2>
+  <div class="card" id="listaPagados"></div>
+</section>
+
+<!-- ===== AJUSTES ===== -->
+<section class="vista oculto" id="v-ajustes">
+  <h2>Saldos iniciales</h2>
+  <div class="card">
+    <p class="mut">Lo que tenías en cada cuenta al empezar a usar la app.</p>
+    <label>Efectivo</label><input class="dinero" id="siEfectivo" inputmode="numeric">
+    <label>Bancolombia</label><input class="dinero" id="siBancolombia" inputmode="numeric">
+    <label>Nequi</label><input class="dinero" id="siNequi" inputmode="numeric">
+    <button class="ok" id="btnGuardarSaldos">Guardar saldos</button>
+  </div>
+
+  <h2>Sincronización con tu hoja de Google</h2>
+  <div class="card">
+    <p class="mut">Copia privada en tu Google Drive. Sin esto, todo queda solo en este teléfono.</p>
+    <label>Dirección del servicio</label><input id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
+    <label>Clave</label><input id="syncToken" type="password" autocapitalize="off" autocorrect="off">
+    <button class="ok" id="btnGuardarSync">Guardar y sincronizar</button>
+    <button class="sec" id="btnRestaurarHoja">Recuperar datos desde la hoja</button>
+    <p class="mut" id="syncInfo"></p>
+  </div>
+
+  <h2>Copia de seguridad</h2>
+  <div class="card">
+    <button class="sec" id="btnRespaldo">💾 Crear copia (archivo)</button>
+    <button class="sec" id="btnRestaurar">📂 Restaurar copia</button>
+    <input type="file" id="fileRestaurar" accept=".json,application/json" class="oculto">
+    <p class="mut" id="respaldoInfo"></p>
+  </div>
+
+  <h2>Rápidos</h2>
+  <div class="card" id="ajPlantillas"></div>
+
+  <h2>Seguridad</h2>
+  <div class="card">
+    <p class="mut">Face ID se pide al abrir la app y tras 2 minutos en segundo plano.</p>
+    <button class="sec" id="btnBorrarFace">Volver a registrar Face ID</button>
+  </div>
+  <p class="mut centro" id="version"></p>
+</section>
+
+<!-- Barra inferior -->
+<nav id="tabs">
+  <button data-v="inicio" class="on">🏠<span>Inicio</span></button>
+  <button data-v="movs">📒<span>Movimientos</span></button>
+  <button data-v="ismocol">🛢️<span>Ismocol</span></button>
+  <button data-v="ajustes">⚙️<span>Ajustes</span></button>
+</nav>
+
+<!-- Hoja de movimiento -->
+<div class="hoja oculto" id="hoja">
+  <div class="hojaCaja">
+    <div class="hojaTop"><b id="hojaTitulo">Nuevo</b><button class="icono" id="btnCerrar" aria-label="Cerrar">✕</button></div>
+    <div class="chips" id="cTipo"><div class="chip on" data-v="Gasto">Gasto</div><div class="chip" data-v="Ingreso">Ingreso</div><div class="chip" data-v="Traslado">Traslado</div></div>
+    <label>Valor</label><input class="dinero" id="fValor" inputmode="numeric" placeholder="$0">
+    <p class="aviso oculto" id="fAvisoValor">Revisa el valor: el recibo no decía "total" claramente.</p>
+    <p class="aviso oculto" id="fAvisoAlza"></p>
+    <label>Concepto</label><input id="fConcepto" placeholder="Ej: almuerzo">
+    <label>Fecha</label><input id="fFecha" type="date">
+    <div id="bloqueGrupo">
+      <label>Grupo</label>
+      <div class="chips" id="cGrupo"><div class="chip on" data-v="Personal">Personal</div><div class="chip" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div></div>
+      <div id="bloqueIsmocol" class="oculto">
+        <label>Estado Ismocol</label>
+        <div class="chips" id="cEstado"><div class="chip on" data-v="Por cobrar">Por cobrar</div><div class="chip" data-v="Pagado">Pagado</div></div>
+      </div>
+    </div>
+    <label id="lblCuenta">Cuenta</label>
+    <div class="chips" id="cCuenta"><div class="chip on" data-v="Efectivo">Efectivo</div><div class="chip" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
+    <div id="bloqueDestino" class="oculto">
+      <label>Hacia la cuenta</label>
+      <div class="chips" id="cDestino"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
+    </div>
+    <label>Soporte (foto)</label>
+    <div class="fila"><button class="sec" id="btnFoto">📷 Adjuntar foto</button><button class="sec oculto" id="btnQuitarFoto">Quitar</button></div>
+    <input type="file" id="fileFoto" accept="image/*" class="oculto">
+    <img id="fotoPrev" class="fotoPrev oculto" alt="Soporte">
+    <label class="check" id="lblPlantilla"><input type="checkbox" id="chkPlantilla"> Guardar como rápido</label>
+    <details><summary class="mut">Texto leído del recibo</summary>
+      <textarea id="fTexto" placeholder="Si Pegar no funcionó, mantén presionado aquí y elige Pegar"></textarea>
+      <button class="sec" id="btnReleer">Volver a leer este texto</button>
+    </details>
+    <p class="aviso oculto" id="fAvisoDup"></p>
+    <button class="ok" id="btnGuardar">Guardar</button>
+    <button class="sec oculto" id="btnDespues">Revisar después</button>
+    <button class="peligro oculto" id="btnEliminar">Eliminar</button>
   </div>
 </div>
 
-<button id="btnPegar">📋 Pegar recibo del Atajo</button>
-<button class="sec" id="btnDigitar">✍️ Digitar a mano</button>
-
-<div class="card oculto" id="form">
-  <div class="chips" id="cTipo"><div class="chip on" data-v="Gasto">Gasto</div><div class="chip" data-v="Ingreso">Ingreso</div></div>
-  <label>Valor</label><input id="fValor" inputmode="numeric" placeholder="$0">
-  <p class="aviso oculto" id="fAvisoValor">Revisa el valor: no encontré la palabra "total" en el recibo.</p>
-  <label>Concepto</label><input id="fConcepto" placeholder="Ej: almuerzo">
-  <div class="fila"><div><label>Fecha</label><input id="fFecha" type="date"></div></div>
-  <label>Grupo</label>
-  <div class="chips" id="cGrupo"><div class="chip on" data-v="Personal">Personal</div><div class="chip" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div></div>
-  <div id="bloqueIsmocol" class="oculto">
-    <label>Estado Ismocol</label>
-    <div class="chips" id="cEstado"><div class="chip on" data-v="Por cobrar">Por cobrar</div><div class="chip" data-v="Pagado">Pagado</div></div>
+<!-- Hoja de pago fijo -->
+<div class="hoja oculto" id="hojaRec">
+  <div class="hojaCaja">
+    <div class="hojaTop"><b id="recTitulo">Pago fijo</b><button class="icono" id="btnCerrarRec" aria-label="Cerrar">✕</button></div>
+    <label>Nombre</label><input id="rNombre" placeholder="Ej: Cuota leasing">
+    <label>Valor aproximado</label><input class="dinero" id="rValor" inputmode="numeric">
+    <label>Día de pago (1 a 31)</label><input id="rDia" inputmode="numeric" placeholder="15">
+    <label>Grupo</label>
+    <div class="chips" id="rGrupo"><div class="chip" data-v="Personal">Personal</div><div class="chip on" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div></div>
+    <label>Cuenta</label>
+    <div class="chips" id="rCuenta"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
+    <button class="ok" id="btnGuardarRec">Guardar</button>
+    <button class="peligro oculto" id="btnEliminarRec">Eliminar pago fijo</button>
   </div>
-  <label>Cuenta</label>
-  <div class="chips" id="cCuenta"><div class="chip on" data-v="Efectivo">Efectivo</div><div class="chip" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
-  <details style="margin-top:10px"><summary class="mut">Texto leído del recibo</summary><textarea id="fTexto" placeholder="Si el botón Pegar no funcionó, mantén presionado aquí y elige Pegar"></textarea>
-  <button class="sec" id="btnReleer">Volver a leer este texto</button></details>
-  <button class="ok" id="btnGuardar">Guardar</button>
-  <button class="sec" id="btnCancelar">Cancelar</button>
 </div>
 
-<h2>Últimos movimientos</h2>
-<div class="card" id="lista"><p class="mut">Todavía no hay movimientos.</p></div>
-
-<h2>Diagnóstico del prototipo</h2>
-<div class="card diag" id="diag"></div>
-<button class="sec" id="btnCopiarDiag">Copiar diagnóstico</button>
-<button class="sec" id="btnBorrarFace">Reiniciar Face ID</button>
+<!-- Reporte Ismocol (imprimible) -->
+<div id="reporte" class="oculto">
+  <div class="noImprimir fila"><button id="btnImprimir">🖨️ Imprimir / Guardar PDF</button><button class="sec" id="btnCerrarReporte">Cerrar</button></div>
+  <div id="reporteCuerpo"></div>
+</div>
 
 <div id="toast"></div>
 
 <script src="lector.js"></script>
-<script>
-const $ = id => document.getElementById(id);
-const money = n => '$' + Math.round(n || 0).toLocaleString('es-CO');
-const toast = t => { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(e._t); e._t = setTimeout(() => e.style.opacity = 0, 2600); };
-const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const standalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const log = {}; // resultados de las pruebas para el diagnóstico
-
-// ---------- Base de datos local (IndexedDB) ----------
-let db;
-function abrirDB() {
-  return new Promise((ok, mal) => {
-    const r = indexedDB.open('cuentas-chicho', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('movs', { keyPath: 'id' });
-    r.onsuccess = () => { db = r.result; ok(); };
-    r.onerror = () => mal(r.error);
-  });
-}
-const todos = () => new Promise(ok => { const q = db.transaction('movs').objectStore('movs').getAll(); q.onsuccess = () => ok(q.result || []); });
-const guardar = m => new Promise(ok => { const t = db.transaction('movs', 'readwrite'); t.objectStore('movs').put(m); t.oncomplete = ok; });
-
-// ---------- Face ID (WebAuthn) ----------
-const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
-const deB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const azar = n => crypto.getRandomValues(new Uint8Array(n));
-function credGuardada() { try { return localStorage.getItem('faceid-cred'); } catch (e) { return null; } }
-
-async function registrarFace() {
-  const cred = await navigator.credentials.create({ publicKey: {
-    challenge: azar(32), rp: { name: 'Cuentas Chicho', id: location.hostname },
-    user: { id: azar(16), name: 'chicho', displayName: 'Chicho' },
-    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
-    timeout: 60000 } });
-  localStorage.setItem('faceid-cred', b64(cred.rawId));
-}
-async function verificarFace() {
-  await navigator.credentials.get({ publicKey: {
-    challenge: azar(32), rpId: location.hostname, userVerification: 'required', timeout: 60000,
-    allowCredentials: [{ type: 'public-key', id: deB64(credGuardada()) }] } });
-}
-function abrirCandado() {
-  $('candado').classList.remove('oculto');
-  $('candadoTxt').textContent = credGuardada() ? 'Desbloquea con Face ID' : 'Primera vez: activa Face ID para esta app';
-  $('btnDesbloquear').textContent = credGuardada() ? 'Desbloquear con Face ID' : 'Activar Face ID';
-}
-$('btnDesbloquear').onclick = async () => {
-  $('candadoErr').textContent = '';
-  try {
-    if (!window.PublicKeyCredential) throw new Error('Este navegador no soporta Face ID para web');
-    if (!credGuardada()) { await registrarFace(); log.faceRegistro = 'OK'; }
-    await verificarFace(); log.faceDesbloqueo = 'OK';
-    $('candado').classList.add('oculto'); toast('Desbloqueado');
-  } catch (e) {
-    log.faceError = e.name + ': ' + e.message;
-    $('candadoErr').textContent = 'No se pudo: ' + e.message;
-    $('btnSaltar').classList.remove('oculto');
-  }
-  pintarDiag();
-};
-$('btnSaltar').onclick = () => $('candado').classList.add('oculto');
-$('btnBorrarFace').onclick = () => { localStorage.removeItem('faceid-cred'); toast('Face ID reiniciado'); abrirCandado(); };
-// Volver a bloquear si la app pasa 2 minutos en segundo plano.
-let salida = 0;
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) salida = Date.now();
-  else if (salida && Date.now() - salida > 120000) abrirCandado();
-});
-
-// ---------- Formulario ----------
-function chips(id, valor) {
-  const c = $(id);
-  if (valor !== undefined) [...c.children].forEach(x => x.classList.toggle('on', x.dataset.v === valor));
-  return c.querySelector('.on').dataset.v;
-}
-['cTipo', 'cGrupo', 'cEstado', 'cCuenta'].forEach(id => $(id).onclick = e => {
-  if (!e.target.dataset.v) return; chips(id, e.target.dataset.v);
-  $('bloqueIsmocol').classList.toggle('oculto', chips('cGrupo') !== 'Ismocol');
-});
-$('fValor').oninput = e => { const n = e.target.value.replace(/\D/g, ''); e.target.value = n ? Number(n).toLocaleString('es-CO') : ''; };
-
-function abrirForm(datos = {}) {
-  $('form').classList.remove('oculto');
-  $('fValor').value = datos.valor ? datos.valor.toLocaleString('es-CO') : '';
-  $('fConcepto').value = datos.comercio || '';
-  $('fFecha').value = datos.fecha || hoy();
-  $('fAvisoValor').classList.toggle('oculto', !(datos.valor && datos.valorSeguro === false));
-  chips('cTipo', datos.ingreso ? 'Ingreso' : 'Gasto');
-  if (datos.cuenta) chips('cCuenta', datos.cuenta);
-  $('form').scrollIntoView({ behavior: 'smooth' });
-}
-function leerYLlenar(texto) {
-  const r = leerRecibo(texto);
-  log.lectura = JSON.stringify(r);
-  abrirForm(r);
-  $('fTexto').value = texto;
-  toast(r.valor ? 'Leí ' + money(r.valor) + ' — revisa y guarda' : 'No encontré el valor: escríbelo');
-  pintarDiag();
-}
-$('btnDigitar').onclick = () => { $('fTexto').value = ''; abrirForm(); };
-$('btnCancelar').onclick = () => $('form').classList.add('oculto');
-$('btnReleer').onclick = () => leerYLlenar($('fTexto').value);
-$('btnPegar').onclick = async () => {
-  try {
-    if (!navigator.clipboard || !navigator.clipboard.readText) throw new Error('Portapapeles no disponible');
-    const t = await navigator.clipboard.readText();
-    log.pegar = t ? 'OK (' + t.length + ' caracteres)' : 'Vacío';
-    if (!t) { toast('El portapapeles está vacío. Corre el Atajo primero.'); pintarDiag(); return; }
-    leerYLlenar(t);
-  } catch (e) {
-    log.pegar = 'FALLA ' + e.name + ': ' + e.message;
-    abrirForm(); $('fTexto').closest('details').open = true;
-    toast('No pude leer el portapapeles: pega el texto abajo');
-    pintarDiag();
-  }
-};
-$('btnGuardar').onclick = async () => {
-  const valor = Number($('fValor').value.replace(/\D/g, ''));
-  if (!valor) return toast('Escribe el valor');
-  const grupo = chips('cGrupo');
-  await guardar({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), tipo: chips('cTipo'), valor,
-    concepto: $('fConcepto').value.trim(), fecha: $('fFecha').value || hoy(), grupo, cuenta: chips('cCuenta'),
-    estado: grupo === 'Ismocol' ? chips('cEstado') : '', textoRecibo: $('fTexto').value, sincronizado: false, creado: new Date().toISOString() });
-  $('form').classList.add('oculto'); toast('Guardado en el teléfono'); pintar();
-};
-
-// ---------- Pantalla ----------
-async function pintar() {
-  const movs = (await todos()).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.creado.localeCompare(a.creado));
-  const mes = hoy().slice(0, 7); let g = 0, i = 0, ism = 0;
-  movs.forEach(m => {
-    if (m.fecha.startsWith(mes)) m.tipo === 'Ingreso' ? i += m.valor : g += m.valor;
-    if (m.grupo === 'Ismocol' && m.estado === 'Por cobrar') ism += m.valor;
-  });
-  $('kGastos').textContent = money(g); $('kIngresos').textContent = money(i); $('kIsmocol').textContent = money(ism); $('kMovs').textContent = movs.length;
-  $('lista').innerHTML = movs.length ? movs.slice(0, 15).map(m => '<div class="mov"><div>' + esc(m.concepto || m.grupo) +
-    '<div class="mut">' + m.fecha + ' · ' + m.grupo + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta + '</div></div><b>' +
-    (m.tipo === 'Ingreso' ? '+' : '−') + money(m.valor) + '</b></div>').join('') : '<p class="mut">Todavía no hay movimientos.</p>';
-}
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-function pintarDiag() {
-  const filas = [
-    ['Abierta desde el ícono (instalada)', standalone()],
-    ['Con internet', navigator.onLine],
-    ['Funciona sin internet (caché)', log.sw === 'OK'],
-    ['Face ID disponible', !!window.PublicKeyCredential],
-    ['Face ID registrado', !!credGuardada()],
-    ['Último desbloqueo Face ID', log.faceDesbloqueo || (log.faceError ? 'FALLA' : '—')],
-    ['Pegar del Atajo', log.pegar || '—'],
-  ];
-  $('diag').innerHTML = filas.map(([k, v]) => '<div><span>' + k + '</span><b class="' + (v === true || /^OK/.test(v) ? 'si' : v === false || /FALLA/.test(v) ? 'no' : '') + '">' +
-    (v === true ? 'Sí' : v === false ? 'No' : esc(v)) + '</b></div>').join('') + (log.faceError ? '<p class="mut">' + esc(log.faceError) + '</p>' : '');
-}
-$('btnCopiarDiag').onclick = async () => {
-  const txt = JSON.stringify({ standalone: standalone(), online: navigator.onLine, ua: navigator.userAgent, ...log }, null, 1);
-  try { await navigator.clipboard.writeText(txt); toast('Diagnóstico copiado: pégalo en el chat'); } catch (e) { toast('No se pudo copiar'); }
-};
-addEventListener('online', pintarDiag); addEventListener('offline', pintarDiag);
-
-// ---------- Arranque ----------
-(async () => {
-  await abrirDB(); pintar(); pintarDiag(); abrirCandado();
-  if ('serviceWorker' in navigator) {
-    try { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; log.sw = 'OK'; } catch (e) { log.sw = 'FALLA ' + e.message; }
-    pintarDiag();
-  }
-})();
-</script>
+<script src="xlsx.mini.min.js" defer></script>
+<script src="app.js"></script>
 </body>
 </html>

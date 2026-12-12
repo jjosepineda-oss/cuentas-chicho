@@ -1,0 +1,628 @@
+// Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
+// se copia a una hoja de Google privada. No hay datos personales en este código.
+'use strict';
+const VERSION = '1.0.0';
+const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
+const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
+
+const $ = id => document.getElementById(id);
+const money = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('es-CO');
+const num = s => Number(String(s || '').replace(/\D/g, '')) || 0;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const nuevoId = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function toast(t) { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(e._t); e._t = setTimeout(() => e.style.opacity = 0, 2800); }
+
+// ---------------- Base de datos ----------------
+let db;
+function abrirDB() {
+  return new Promise((ok, mal) => {
+    const r = indexedDB.open('cuentas-chicho', 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('movs')) d.createObjectStore('movs', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('fotos')) d.createObjectStore('fotos', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('config')) d.createObjectStore('config', { keyPath: 'k' });
+    };
+    r.onsuccess = () => { db = r.result; ok(); };
+    r.onerror = () => mal(r.error);
+  });
+}
+function tx(store, modo, fn) {
+  return new Promise((ok, mal) => {
+    const t = db.transaction(store, modo); const s = t.objectStore(store); let res;
+    const q = fn(s); if (q) q.onsuccess = () => { res = q.result; };
+    t.oncomplete = () => ok(res); t.onerror = () => mal(t.error);
+  });
+}
+const dbTodos = store => tx(store, 'readonly', s => s.getAll());
+const dbGet = (store, id) => tx(store, 'readonly', s => s.get(id));
+const dbPut = (store, v) => tx(store, 'readwrite', s => s.put(v));
+const dbDel = (store, id) => tx(store, 'readwrite', s => s.delete(id));
+async function cfg(k, def) { const r = await dbGet('config', k); return r ? r.v : def; }
+const setCfg = (k, v) => dbPut('config', { k, v });
+
+// ---------------- Estado ----------------
+let MOVS = [], CONF = {};
+let mesVista = hoy().slice(0, 7);
+async function cargar() {
+  MOVS = await dbTodos('movs');
+  // Migración del prototipo: movimientos sin campos nuevos.
+  for (const m of MOVS) {
+    if (m.modificado && m.sincronizado !== undefined) continue;
+    if (!m.modificado) m.modificado = m.creado || new Date().toISOString();
+    if (m.sincronizado === undefined) m.sincronizado = false;
+    await dbPut('movs', m);
+  }
+  CONF.saldos = await cfg('saldos', { Efectivo: 0, Bancolombia: 0, Nequi: 0 });
+  CONF.plantillas = await cfg('plantillas', []);
+  CONF.recurrentes = await cfg('recurrentes', []);
+  CONF.sync = await cfg('sync', { url: '', token: '' });
+  CONF.borrados = await cfg('borrados', []);
+  CONF.ultimoSync = await cfg('ultimoSync', '');
+  CONF.ultimoRespaldo = await cfg('ultimoRespaldo', '');
+}
+
+// ---------------- Cálculos ----------------
+function saldos() {
+  const s = { ...CONF.saldos };
+  CUENTAS.forEach(c => s[c] = Number(s[c]) || 0);
+  MOVS.forEach(m => {
+    if (m.tipo === 'Ingreso') s[m.cuenta] += m.valor;
+    else if (m.tipo === 'Gasto') s[m.cuenta] -= m.valor;
+    else if (m.tipo === 'Traslado') { s[m.cuenta] -= m.valor; s[m.cuentaDestino] += m.valor; }
+  });
+  return s;
+}
+const delMes = mes => MOVS.filter(m => m.fecha && m.fecha.startsWith(mes));
+const porCobrar = () => MOVS.filter(m => m.tipo === 'Gasto' && m.grupo === 'Ismocol' && m.estado === 'Por cobrar');
+const ordenar = l => l.sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.creado || '').localeCompare(a.creado || ''));
+
+// ---------------- Navegación ----------------
+let vista = 'inicio';
+$('tabs').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  vista = b.dataset.v;
+  [...$('tabs').children].forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.vista').forEach(v => v.classList.toggle('oculto', v.id !== 'v-' + vista));
+  scrollTo(0, 0); pintar();
+};
+function moverMes(d) { const [a, m] = mesVista.split('-').map(Number); const f = new Date(a, m - 1 + d, 1); mesVista = f.getFullYear() + '-' + pad(f.getMonth() + 1); pintar(); }
+$('mesAnt').onclick = () => moverMes(-1);
+$('mesSig').onclick = () => moverMes(1);
+
+// ---------------- Chips ----------------
+function chips(id, valor) {
+  const c = $(id);
+  if (valor !== undefined) [...c.children].forEach(x => x.classList.toggle('on', x.dataset.v === valor));
+  const on = c.querySelector('.on'); return on ? on.dataset.v : '';
+}
+['cTipo', 'cGrupo', 'cEstado', 'cCuenta', 'cDestino', 'rGrupo', 'rCuenta', 'cCuentaPago', 'filtroGrupo'].forEach(id => $(id).addEventListener('click', e => {
+  const ch = e.target.closest('.chip'); if (!ch) return; chips(id, ch.dataset.v);
+  if (id === 'filtroGrupo') pintarMovs(); else ajustarHoja();
+}));
+document.addEventListener('input', e => {
+  if (!e.target.classList.contains('dinero')) return;
+  const n = num(e.target.value); e.target.value = n ? n.toLocaleString('es-CO') : '';
+  if (e.target.id === 'fValor') revisarAlza();
+});
+
+// ---------------- Hoja de movimiento ----------------
+let editando = null, fotoNueva = null, fotoQuitada = false, recPendiente = null, datosLectura = null;
+function ajustarHoja() {
+  const tipo = chips('cTipo');
+  $('bloqueGrupo').classList.toggle('oculto', tipo === 'Traslado');
+  $('bloqueDestino').classList.toggle('oculto', tipo !== 'Traslado');
+  $('lblCuenta').textContent = tipo === 'Traslado' ? 'Desde la cuenta' : tipo === 'Ingreso' ? 'Entró a la cuenta' : 'Pagado con';
+  $('bloqueIsmocol').classList.toggle('oculto', !(tipo === 'Gasto' && chips('cGrupo') === 'Ismocol'));
+  $('lblPlantilla').classList.toggle('oculto', !!editando || tipo === 'Traslado');
+}
+async function abrirHoja(d = {}) {
+  editando = d.id ? d : null; fotoNueva = null; fotoQuitada = false; recPendiente = d.recurrenteId || null; datosLectura = d._lectura || null;
+  $('hojaTitulo').textContent = editando ? 'Editar movimiento' : d.tipo === 'Traslado' ? 'Traslado entre cuentas' : 'Nuevo movimiento';
+  chips('cTipo', d.tipo || 'Gasto');
+  $('fValor').value = d.valor ? Number(d.valor).toLocaleString('es-CO') : '';
+  $('fConcepto').value = d.concepto || '';
+  $('fFecha').value = d.fecha || hoy();
+  chips('cGrupo', d.grupo || 'Personal');
+  chips('cEstado', d.estado || 'Por cobrar');
+  chips('cCuenta', d.cuenta || 'Efectivo');
+  chips('cDestino', d.cuentaDestino || (d.cuenta === 'Bancolombia' ? 'Efectivo' : 'Bancolombia'));
+  $('fTexto').value = d.textoRecibo || '';
+  $('chkPlantilla').checked = false;
+  $('fAvisoValor').classList.toggle('oculto', !(d._lectura && d._lectura.valor && d._lectura.valorSeguro === false));
+  $('fAvisoDup').classList.add('oculto'); $('fAvisoAlza').classList.add('oculto');
+  $('btnEliminar').classList.toggle('oculto', !editando);
+  $('btnEliminar').textContent = 'Eliminar'; $('btnEliminar').dataset.confirmar = '';
+  $('btnDespues').classList.toggle('oculto', !d._lectura);
+  $('btnGuardar').dataset.forzar = '';
+  const foto = editando && editando.tieneFoto ? await dbGet('fotos', editando.id) : null;
+  mostrarFoto(foto ? foto.blob : null);
+  ajustarHoja();
+  $('hoja').classList.remove('oculto');
+}
+function cerrarHoja() { $('hoja').classList.add('oculto'); editando = null; }
+$('btnCerrar').onclick = cerrarHoja;
+$('hoja').onclick = e => { if (e.target.id === 'hoja') cerrarHoja(); };
+$('btnDigitar').onclick = () => abrirHoja();
+$('btnTraslado').onclick = () => abrirHoja({ tipo: 'Traslado', cuenta: 'Bancolombia', cuentaDestino: 'Efectivo', concepto: 'Retiro' });
+
+function mostrarFoto(blob) {
+  const img = $('fotoPrev');
+  if (img._url) URL.revokeObjectURL(img._url);
+  if (blob) { img._url = URL.createObjectURL(blob); img.src = img._url; }
+  img.classList.toggle('oculto', !blob);
+  $('btnQuitarFoto').classList.toggle('oculto', !blob);
+  $('btnFoto').textContent = blob ? '📷 Cambiar foto' : '📷 Adjuntar foto';
+}
+$('btnFoto').onclick = () => $('fileFoto').click();
+$('fileFoto').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { fotoNueva = await comprimir(f); fotoQuitada = false; mostrarFoto(fotoNueva); } catch (err) { toast('No pude leer la foto'); }
+};
+$('btnQuitarFoto').onclick = () => { fotoNueva = null; fotoQuitada = true; mostrarFoto(null); };
+function comprimir(file, max = 1400) {
+  return new Promise((ok, mal) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      c.toBlob(b => b ? ok(b) : mal(new Error('sin imagen')), 'image/jpeg', 0.72);
+    };
+    img.onerror = mal; img.src = url;
+  });
+}
+
+// Aviso de alza en pagos fijos
+function revisarAlza() {
+  const r = recPendiente && CONF.recurrentes.find(x => x.id === recPendiente);
+  const v = num($('fValor').value), el = $('fAvisoAlza');
+  if (!r || !r.ultimoValor || !v || v <= r.ultimoValor * 1.03) { el.classList.add('oculto'); return; }
+  el.textContent = '⚠️ Subió ' + Math.round((v / r.ultimoValor - 1) * 100) + '% frente al último pago (' + money(r.ultimoValor) + ').';
+  el.classList.remove('oculto');
+}
+
+function leerHoja() {
+  const tipo = chips('cTipo');
+  return {
+    tipo, valor: num($('fValor').value), concepto: $('fConcepto').value.trim(), fecha: $('fFecha').value || hoy(),
+    grupo: tipo === 'Traslado' ? '' : chips('cGrupo'), cuenta: chips('cCuenta'),
+    cuentaDestino: tipo === 'Traslado' ? chips('cDestino') : '',
+    estado: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cEstado') : '',
+    textoRecibo: $('fTexto').value
+  };
+}
+async function guardarHoja(revisar) {
+  const d = leerHoja();
+  if (!d.valor) return toast('Escribe el valor');
+  if (d.tipo === 'Traslado' && d.cuenta === d.cuentaDestino) return toast('El traslado debe ser entre cuentas distintas');
+  // Duplicados: mismo valor y fecha (otro movimiento)
+  if (!$('btnGuardar').dataset.forzar) {
+    const dup = MOVS.find(m => m.valor === d.valor && m.fecha === d.fecha && m.tipo === d.tipo && (!editando || m.id !== editando.id));
+    if (dup) {
+      $('fAvisoDup').textContent = '⚠️ Ya existe un movimiento de ' + money(d.valor) + ' el ' + d.fecha + ' (' + (dup.concepto || dup.grupo) + '). Toca Guardar otra vez si no es repetido.';
+      $('fAvisoDup').classList.remove('oculto'); $('btnGuardar').dataset.forzar = '1'; return;
+    }
+  }
+  const ahora = new Date().toISOString();
+  const m = Object.assign(editando ? { ...editando } : { id: nuevoId(), creado: ahora }, d, {
+    modificado: ahora, sincronizado: false, revisar: !!revisar,
+    recurrenteId: recPendiente || (editando && editando.recurrenteId) || ''
+  });
+  if (fotoNueva) { await dbPut('fotos', { id: m.id, blob: fotoNueva }); m.tieneFoto = true; m.fotoSubida = false; }
+  else if (fotoQuitada) { await dbDel('fotos', m.id); m.tieneFoto = false; m.fotoSubida = false; }
+  await dbPut('movs', m);
+  if (recPendiente) {
+    const r = CONF.recurrentes.find(x => x.id === recPendiente);
+    if (r) { r.ultimoValor = d.valor; await setCfg('recurrentes', CONF.recurrentes); }
+  }
+  if ($('chkPlantilla').checked && d.tipo !== 'Traslado') {
+    CONF.plantillas.push({ id: nuevoId(), nombre: d.concepto || d.grupo, tipo: d.tipo, valor: d.valor, grupo: d.grupo, cuenta: d.cuenta, estado: d.estado });
+    await setCfg('plantillas', CONF.plantillas);
+  }
+  cerrarHoja(); await cargar(); pintar();
+  toast(revisar ? 'Guardado en "Por revisar"' : 'Guardado');
+  sincronizar();
+}
+$('btnGuardar').onclick = () => guardarHoja(false);
+$('btnDespues').onclick = () => guardarHoja(true);
+$('btnEliminar').onclick = async () => {
+  const b = $('btnEliminar');
+  if (!b.dataset.confirmar) { b.dataset.confirmar = '1'; b.textContent = 'Toca otra vez para eliminar'; return; }
+  const id = editando.id;
+  await dbDel('movs', id); await dbDel('fotos', id);
+  CONF.borrados.push(id); await setCfg('borrados', CONF.borrados);
+  cerrarHoja(); await cargar(); pintar(); toast('Eliminado'); sincronizar();
+};
+
+// ---------------- Pegar del Atajo ----------------
+function desdeTexto(texto) {
+  const r = leerRecibo(texto);
+  abrirHoja({ valor: r.valor, concepto: r.comercio, fecha: r.fecha || hoy(), cuenta: r.cuenta || 'Efectivo',
+    tipo: r.ingreso ? 'Ingreso' : 'Gasto', textoRecibo: texto, _lectura: r });
+  toast(r.valor ? 'Leí ' + money(r.valor) + ' — revisa y guarda' : 'No encontré el valor: escríbelo');
+}
+$('btnPegar').onclick = async () => {
+  try {
+    const t = await navigator.clipboard.readText();
+    if (!t || !t.trim()) return toast('El portapapeles está vacío. Corre el Atajo primero.');
+    desdeTexto(t);
+  } catch (e) {
+    abrirHoja({ _lectura: {} }); $('fTexto').closest('details').open = true;
+    toast('No pude leer el portapapeles: pega el texto abajo');
+  }
+};
+$('btnReleer').onclick = () => {
+  const r = leerRecibo($('fTexto').value);
+  if (r.valor) $('fValor').value = r.valor.toLocaleString('es-CO');
+  if (r.comercio && !$('fConcepto').value) $('fConcepto').value = r.comercio;
+  if (r.fecha) $('fFecha').value = r.fecha;
+  if (r.cuenta) chips('cCuenta', r.cuenta);
+  toast(r.valor ? 'Leí ' + money(r.valor) : 'No encontré el valor');
+};
+
+// ---------------- Pagos fijos ----------------
+let recEditando = null;
+function abrirRec(r) {
+  recEditando = r || null;
+  $('recTitulo').textContent = r ? 'Editar pago fijo' : 'Nuevo pago fijo';
+  $('rNombre').value = r ? r.nombre : '';
+  $('rValor').value = r && r.valor ? r.valor.toLocaleString('es-CO') : '';
+  $('rDia').value = r ? r.dia : '';
+  chips('rGrupo', r ? r.grupo : 'Casa'); chips('rCuenta', r ? r.cuenta : 'Bancolombia');
+  $('btnEliminarRec').classList.toggle('oculto', !r); $('btnEliminarRec').dataset.confirmar = ''; $('btnEliminarRec').textContent = 'Eliminar pago fijo';
+  $('hojaRec').classList.remove('oculto');
+}
+$('btnNuevoRec').onclick = () => abrirRec();
+$('btnCerrarRec').onclick = () => $('hojaRec').classList.add('oculto');
+$('hojaRec').onclick = e => { if (e.target.id === 'hojaRec') $('hojaRec').classList.add('oculto'); };
+$('btnGuardarRec').onclick = async () => {
+  const nombre = $('rNombre').value.trim(), dia = Math.min(31, Math.max(1, num($('rDia').value)));
+  if (!nombre || !num($('rDia').value)) return toast('Escribe nombre y día');
+  const datos = { nombre, valor: num($('rValor').value), dia, grupo: chips('rGrupo'), cuenta: chips('rCuenta') };
+  if (recEditando) Object.assign(recEditando, datos); else CONF.recurrentes.push({ id: nuevoId(), ultimoValor: 0, ...datos });
+  await setCfg('recurrentes', CONF.recurrentes);
+  $('hojaRec').classList.add('oculto'); pintar(); toast('Pago fijo guardado');
+};
+$('btnEliminarRec').onclick = async () => {
+  const b = $('btnEliminarRec');
+  if (!b.dataset.confirmar) { b.dataset.confirmar = '1'; b.textContent = 'Toca otra vez para eliminar'; return; }
+  CONF.recurrentes = CONF.recurrentes.filter(x => x !== recEditando);
+  await setCfg('recurrentes', CONF.recurrentes); $('hojaRec').classList.add('oculto'); pintar();
+};
+function estadoRec(r, mes) {
+  const pago = MOVS.find(m => m.recurrenteId === r.id && m.fecha.startsWith(mes));
+  if (pago) return { pagado: true, pago };
+  const [a, mm] = mes.split('-').map(Number);
+  const ultimoDia = new Date(a, mm, 0).getDate();
+  const vence = new Date(a, mm - 1, Math.min(r.dia, ultimoDia));
+  const h = new Date(); h.setHours(0, 0, 0, 0);
+  const dias = Math.round((vence - h) / 864e5);
+  return { pagado: false, dias, vence };
+}
+
+// ---------------- Ismocol ----------------
+const seleccion = new Set();
+$('btnConfirmarPagado').onclick = async () => {
+  if (!seleccion.size) return;
+  const ahora = new Date().toISOString(); let total = 0;
+  for (const id of seleccion) {
+    const m = MOVS.find(x => x.id === id); if (!m) continue;
+    total += m.valor; await dbPut('movs', { ...m, estado: 'Pagado', fechaPago: hoy(), modificado: ahora, sincronizado: false });
+  }
+  if ($('chkIngresoPago').checked) {
+    await dbPut('movs', { id: nuevoId(), tipo: 'Ingreso', valor: total, concepto: 'Recobro Ismocol (' + seleccion.size + ' soportes)', fecha: hoy(),
+      grupo: 'Ismocol', cuenta: chips('cCuentaPago'), cuentaDestino: '', estado: '', creado: ahora, modificado: ahora, sincronizado: false });
+  }
+  const n = seleccion.size; seleccion.clear(); await cargar(); pintar(); toast(n + ' marcados como pagados (' + money(total) + ')'); sincronizar();
+};
+
+async function urlFoto(id) { const f = await dbGet('fotos', id); return f ? URL.createObjectURL(f.blob) : ''; }
+$('btnReporte').onclick = async () => {
+  const lista = ordenar(porCobrar()).reverse();
+  if (!lista.length) return toast('No hay gastos de Ismocol por cobrar');
+  const total = lista.reduce((s, m) => s + m.valor, 0);
+  let html = '<h2 style="color:#111;margin:10px 0 4px">Relación de gastos por recobrar — Ismocol</h2>' +
+    '<p style="margin:0 0 10px;font-size:12px">Generado el ' + hoy() + ' · ' + lista.length + ' gastos · Total ' + money(total) + '</p>' +
+    '<table><tr><th>#</th><th>Fecha</th><th>Concepto</th><th>Pagado con</th><th class="v">Valor</th></tr>' +
+    lista.map((m, i) => '<tr><td>' + (i + 1) + '</td><td>' + m.fecha + '</td><td>' + esc(m.concepto) + '</td><td>' + m.cuenta + '</td><td class="v">' + money(m.valor) + '</td></tr>').join('') +
+    '<tr><th colspan="4">Total</th><th class="v">' + money(total) + '</th></tr></table><div class="soportes">';
+  for (let i = 0; i < lista.length; i++) {
+    const m = lista[i]; if (!m.tieneFoto) continue;
+    const u = await urlFoto(m.id);
+    if (u) html += '<figure><img src="' + u + '"><figcaption>#' + (i + 1) + ' · ' + m.fecha + ' · ' + esc(m.concepto) + ' · ' + money(m.valor) + '</figcaption></figure>';
+  }
+  html += '</div>';
+  const sinFoto = lista.filter(m => !m.tieneFoto).length;
+  if (sinFoto) html += '<p style="font-size:12px;color:#a60">' + sinFoto + ' gasto(s) sin foto de soporte adjunta en la app.</p>';
+  $('reporteCuerpo').innerHTML = html; $('reporte').classList.remove('oculto');
+};
+$('btnImprimir').onclick = () => window.print();
+$('btnCerrarReporte').onclick = () => { $('reporte').classList.add('oculto'); $('reporteCuerpo').innerHTML = ''; };
+
+// ---------------- Excel ----------------
+async function compartirArchivo(blob, nombre, tipo) {
+  const file = new File([blob], nombre, { type: tipo });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: nombre }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return true;
+}
+function filasExcel(lista) {
+  return lista.map(m => ({ Fecha: m.fecha, Tipo: m.tipo, Grupo: m.grupo, Concepto: m.concepto, Valor: m.tipo === 'Gasto' ? -m.valor : m.valor,
+    Cuenta: m.cuenta, 'Hacia cuenta': m.cuentaDestino || '', 'Estado Ismocol': m.estado || '', 'Fecha pago Ismocol': m.fechaPago || '', 'Tiene soporte': m.tieneFoto ? 'Sí' : 'No' }));
+}
+async function exportarExcel(lista, hojaNombre, archivo) {
+  if (!window.XLSX) return toast('Cargando Excel… intenta de nuevo');
+  if (!lista.length) return toast('No hay movimientos para exportar');
+  const wb = XLSX.utils.book_new(), ws = XLSX.utils.json_to_sheet(filasExcel(lista));
+  ws['!cols'] = [{ wch: 11 }, { wch: 9 }, { wch: 9 }, { wch: 34 }, { wch: 13 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 10 }];
+  XLSX.utils.book_append_sheet(wb, ws, hojaNombre);
+  const s = saldos();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(CUENTAS.map(c => ({ Cuenta: c, 'Saldo actual': s[c] }))), 'Saldos');
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  await compartirArchivo(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), archivo,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+$('btnExcelMes').onclick = () => exportarExcel(ordenar(delMes(mesVista)).reverse(), 'Movimientos', 'Cuentas ' + mesVista + '.xlsx');
+$('btnExcelIsmocol').onclick = () => exportarExcel(ordenar(MOVS.filter(m => m.grupo === 'Ismocol')).reverse(), 'Ismocol', 'Ismocol ' + hoy() + '.xlsx');
+
+// ---------------- Copia de seguridad ----------------
+const blobA64 = b => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); });
+async function a64Blob(d) { return (await fetch(d)).blob(); }
+$('btnRespaldo').onclick = async () => {
+  const fotos = await dbTodos('fotos'), fotos64 = [];
+  for (const f of fotos) fotos64.push({ id: f.id, data: await blobA64(f.blob) });
+  const datos = { app: 'cuentas-chicho', version: VERSION, fecha: new Date().toISOString(), movs: MOVS,
+    config: { saldos: CONF.saldos, plantillas: CONF.plantillas, recurrentes: CONF.recurrentes }, fotos: fotos64 };
+  const ok = await compartirArchivo(new Blob([JSON.stringify(datos)], { type: 'application/json' }), 'Cuentas copia ' + hoy() + '.json', 'application/json');
+  if (ok) { CONF.ultimoRespaldo = new Date().toISOString(); await setCfg('ultimoRespaldo', CONF.ultimoRespaldo); pintarAjustes(); }
+};
+$('btnRestaurar').onclick = () => $('fileRestaurar').click();
+$('fileRestaurar').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (d.app !== 'cuentas-chicho' || !Array.isArray(d.movs)) throw new Error('No es una copia de esta app');
+    let n = 0;
+    for (const m of d.movs) { const actual = MOVS.find(x => x.id === m.id); if (!actual || (m.modificado || '') > (actual.modificado || '')) { await dbPut('movs', { ...m, sincronizado: false }); n++; } }
+    for (const ft of d.fotos || []) await dbPut('fotos', { id: ft.id, blob: await a64Blob(ft.data) });
+    if (d.config) for (const k of ['saldos', 'plantillas', 'recurrentes']) if (d.config[k]) await setCfg(k, d.config[k]);
+    await cargar(); pintar(); toast('Copia restaurada: ' + n + ' movimientos'); sincronizar();
+  } catch (err) { toast('No se pudo restaurar: ' + err.message); }
+};
+
+// ---------------- Sincronización con la hoja de Google ----------------
+let sincronizando = false;
+async function llamarServicio(cuerpo) {
+  const r = await fetch(CONF.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ ...cuerpo, token: CONF.sync.token }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Respuesta inválida');
+  return j;
+}
+const sinFoto = m => { const c = { ...m }; delete c.textoRecibo; delete c.sincronizado; delete c.fotoSubida; return c; };
+async function sincronizar(manual) {
+  if (!CONF.sync.url || !CONF.sync.token) { pintarEstadoSync(); return; }
+  if (!navigator.onLine) { pintarEstadoSync(); if (manual) toast('Sin internet: se sincroniza al volver la señal'); return; }
+  if (sincronizando) return; sincronizando = true; pintarEstadoSync('Sincronizando…');
+  try {
+    const pend = MOVS.filter(m => !m.sincronizado);
+    for (let i = 0; i < pend.length || (i === 0 && CONF.borrados.length); i += 200) {
+      const lote = pend.slice(i, i + 200);
+      await llamarServicio({ accion: 'guardar', movs: lote.map(sinFoto), borrados: i === 0 ? CONF.borrados : [] });
+      for (const m of lote) { const act = await dbGet('movs', m.id); if (act && act.modificado === m.modificado) { act.sincronizado = true; await dbPut('movs', act); } }
+      if (i === 0) { CONF.borrados = []; await setCfg('borrados', []); }
+    }
+    const fotosPend = (await dbTodos('movs')).filter(m => m.tieneFoto && !m.fotoSubida);
+    for (const m of fotosPend) {
+      const f = await dbGet('fotos', m.id); if (!f) continue;
+      await llamarServicio({ accion: 'foto', id: m.id, fecha: m.fecha, concepto: m.concepto, data: await blobA64(f.blob) });
+      const act = await dbGet('movs', m.id); if (act) { act.fotoSubida = true; await dbPut('movs', act); }
+    }
+    await llamarServicio({ accion: 'config', config: { saldos: CONF.saldos, plantillas: CONF.plantillas, recurrentes: CONF.recurrentes } });
+    CONF.ultimoSync = new Date().toISOString(); await setCfg('ultimoSync', CONF.ultimoSync);
+    await cargar(); if (manual) toast('Sincronizado con tu hoja de Google');
+  } catch (e) {
+    $('syncInfo').textContent = 'Error al sincronizar: ' + e.message;
+    if (manual) toast('No se pudo sincronizar: ' + e.message);
+  } finally { sincronizando = false; pintarEstadoSync(); }
+}
+function pintarEstadoSync(txt) {
+  const el = $('estadoSync'), pend = MOVS.filter(m => !m.sincronizado).length + CONF.borrados.length;
+  el.className = 'pildora';
+  if (txt) el.textContent = txt;
+  else if (!CONF.sync.url) { el.textContent = 'Solo en el teléfono'; }
+  else if (!navigator.onLine) { el.textContent = 'Sin señal · ' + pend + ' pendientes'; el.classList.add('pend'); }
+  else if (pend) { el.textContent = pend + ' por subir'; el.classList.add('pend'); }
+  else { el.textContent = '✓ Sincronizado'; el.classList.add('ok'); }
+}
+$('estadoSync').onclick = () => sincronizar(true);
+$('btnGuardarSync').onclick = async () => {
+  CONF.sync = { url: $('syncUrl').value.trim(), token: $('syncToken').value.trim() };
+  if (CONF.sync.url && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(CONF.sync.url)) return toast('La dirección debe ser de script.google.com y terminar en /exec');
+  await setCfg('sync', CONF.sync); toast('Guardado'); sincronizar(true);
+};
+$('btnRestaurarHoja').onclick = async () => {
+  if (!CONF.sync.url || !navigator.onLine) return toast('Configura la hoja y conéctate a internet');
+  try {
+    const j = await llamarServicio({ accion: 'todo' }); let n = 0;
+    for (const m of j.movs || []) {
+      const act = MOVS.find(x => x.id === m.id);
+      if (!act || (m.modificado || '') > (act.modificado || '')) { await dbPut('movs', { ...m, sincronizado: true, fotoSubida: !!m.tieneFoto }); n++; }
+    }
+    if (j.config) for (const k of ['saldos', 'plantillas', 'recurrentes']) if (j.config[k]) await setCfg(k, j.config[k]);
+    await cargar(); pintar(); toast('Recuperados ' + n + ' movimientos de la hoja');
+  } catch (e) { toast('No se pudo: ' + e.message); }
+};
+addEventListener('online', () => sincronizar());
+addEventListener('offline', () => pintarEstadoSync());
+setInterval(() => { if (!document.hidden) sincronizar(); }, 5 * 60 * 1000);
+
+// ---------------- Ajustes ----------------
+$('btnGuardarSaldos').onclick = async () => {
+  CONF.saldos = { Efectivo: num($('siEfectivo').value), Bancolombia: num($('siBancolombia').value), Nequi: num($('siNequi').value) };
+  await setCfg('saldos', CONF.saldos); pintar(); toast('Saldos guardados'); sincronizar();
+};
+
+// ---------------- Pintar ----------------
+const filaMov = m => {
+  const signo = m.tipo === 'Ingreso' ? '+' : m.tipo === 'Gasto' ? '−' : '';
+  const color = m.tipo === 'Ingreso' ? 'verde' : m.tipo === 'Traslado' ? 'mut' : '';
+  const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : m.grupo + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
+  return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.tipo) +
+    '</div><div class="mut">' + m.fecha.slice(8) + '/' + m.fecha.slice(5, 7) + ' · ' + det + (m.sincronizado ? '' : ' · ⏳') + '</div></div><b class="' + color + '">' + signo + money(m.valor).replace('−', '') + '</b></div>';
+};
+document.addEventListener('click', e => {
+  const f = e.target.closest('.mov[data-id]'); if (!f || e.target.closest('input')) return;
+  const m = MOVS.find(x => x.id === f.dataset.id); if (m) abrirHoja(m);
+});
+
+function pintarInicio() {
+  const s = saldos(), mes = delMes(mesVista);
+  $('kSaldo').textContent = money(CUENTAS.reduce((t, c) => t + s[c], 0));
+  $('kCuentas').innerHTML = CUENTAS.map(c => '<div><span>' + c + '</span><b class="' + (s[c] < 0 ? 'rojo' : '') + '">' + money(s[c]) + '</b></div>').join('');
+  const g = mes.filter(m => m.tipo === 'Gasto').reduce((t, m) => t + m.valor, 0);
+  const i = mes.filter(m => m.tipo === 'Ingreso').reduce((t, m) => t + m.valor, 0);
+  $('kGastos').textContent = money(g); $('kIngresos').textContent = money(i);
+  $('kBalance').textContent = money(i - g); $('kBalance').className = i - g < 0 ? 'rojo' : 'verde';
+  $('kIsmocol').textContent = money(porCobrar().reduce((t, m) => t + m.valor, 0));
+  const porG = GRUPOS.map(gr => [gr, mes.filter(m => m.tipo === 'Gasto' && m.grupo === gr).reduce((t, m) => t + m.valor, 0)]);
+  const max = Math.max(1, ...porG.map(x => x[1]));
+  $('barrasGrupo').innerHTML = '<span class="mut">Gastos del mes por grupo</span>' + porG.map(([gr, v]) =>
+    '<div class="barra"><div class="t"><span>' + gr + '</span><b>' + money(v) + '</b></div><div class="b"><i style="width:' + (v / max * 100) + '%"></i></div></div>').join('');
+  // Por revisar
+  const rev = ordenar(MOVS.filter(m => m.revisar));
+  $('bloqueRevisar').classList.toggle('oculto', !rev.length); $('nRevisar').textContent = rev.length;
+  $('listaRevisar').innerHTML = rev.map(filaMov).join('');
+  // Rápidos
+  $('plantillas').innerHTML = CONF.plantillas.map(p => '<div class="chip" data-p="' + p.id + '">' + esc(p.nombre) + (p.valor ? ' · ' + money(p.valor) : '') + '</div>').join('');
+  $('sinPlantillas').classList.toggle('oculto', CONF.plantillas.length > 0);
+  // Pagos fijos
+  const recs = CONF.recurrentes.slice().sort((a, b) => a.dia - b.dia);
+  $('listaRecurrentes').innerHTML = recs.length ? recs.map(r => {
+    const e = estadoRec(r, mesVista);
+    const est = e.pagado ? '<span class="verde">✓ Pagado ' + money(e.pago.valor) + '</span>'
+      : e.dias < 0 ? '<span class="rojo">Vencido hace ' + (-e.dias) + ' día(s)</span>'
+      : e.dias <= 3 ? '<span class="naranja">Vence ' + (e.dias === 0 ? 'hoy' : 'en ' + e.dias + ' día(s)') + '</span>'
+      : '<span class="mut">Día ' + r.dia + '</span>';
+    return '<div class="mov rec" data-r="' + r.id + '"><div class="izq"><div>' + esc(r.nombre) + '</div><div class="mut">' + r.grupo + ' · ' + r.cuenta +
+      (r.ultimoValor ? ' · último ' + money(r.ultimoValor) : r.valor ? ' · aprox ' + money(r.valor) : '') + '</div><div style="font-size:12px">' + est + '</div></div>' +
+      (e.pagado ? '' : '<button class="mini" data-pagar="' + r.id + '">Pagar</button>') + '</div>';
+  }).join('') : '<p class="mut">Agrega la cuota del leasing, servicios, internet… y te aviso cuando venzan.</p>';
+}
+$('plantillas').onclick = e => {
+  const ch = e.target.closest('[data-p]'); if (!ch) return;
+  const p = CONF.plantillas.find(x => x.id === ch.dataset.p); if (!p) return;
+  abrirHoja({ tipo: p.tipo, valor: p.valor, concepto: p.nombre, grupo: p.grupo, cuenta: p.cuenta, estado: p.estado });
+};
+$('listaRecurrentes').onclick = e => {
+  const pagar = e.target.closest('[data-pagar]');
+  if (pagar) {
+    const r = CONF.recurrentes.find(x => x.id === pagar.dataset.pagar);
+    const [a, m] = mesVista.split('-').map(Number);
+    const fecha = mesVista === hoy().slice(0, 7) ? hoy() : a + '-' + pad(m) + '-' + pad(Math.min(r.dia, new Date(a, m, 0).getDate()));
+    abrirHoja({ tipo: 'Gasto', valor: r.ultimoValor || r.valor, concepto: r.nombre, grupo: r.grupo, cuenta: r.cuenta, fecha, recurrenteId: r.id, estado: r.grupo === 'Ismocol' ? 'Por cobrar' : '' });
+    return;
+  }
+  const f = e.target.closest('[data-r]'); if (f) abrirRec(CONF.recurrentes.find(x => x.id === f.dataset.r));
+};
+
+function pintarMovs() {
+  const g = chips('filtroGrupo'), q = $('buscar').value.trim().toLowerCase();
+  const l = ordenar(delMes(mesVista).filter(m => (!g || m.grupo === g) && (!q || (m.concepto || '').toLowerCase().includes(q))));
+  $('listaMovs').innerHTML = l.length ? l.map(filaMov).join('') : '<p class="mut">No hay movimientos en ' + MESES[+mesVista.slice(5) - 1] + '.</p>';
+}
+$('buscar').oninput = pintarMovs;
+
+function pintarIsmocol() {
+  const pc = ordenar(porCobrar());
+  for (const id of [...seleccion]) if (!pc.find(m => m.id === id)) seleccion.delete(id);
+  $('iPor').textContent = money(pc.reduce((t, m) => t + m.valor, 0));
+  const pagMes = MOVS.filter(m => m.grupo === 'Ismocol' && m.estado === 'Pagado' && (m.fechaPago || m.fecha).startsWith(mesVista));
+  $('iPag').textContent = money(pagMes.reduce((t, m) => t + m.valor, 0));
+  $('listaPorCobrar').innerHTML = pc.length ? pc.map(m => '<div class="mov"><label class="check" style="margin:0;flex:1;min-width:0"><input type="checkbox" data-sel="' + m.id + '"' +
+    (seleccion.has(m.id) ? ' checked' : '') + '><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + esc(m.concepto || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + '</div></div></label><b>' + money(m.valor) + '</b></div>').join('')
+    : '<p class="mut">Nada pendiente por cobrar.</p>';
+  const tSel = pc.filter(m => seleccion.has(m.id)).reduce((t, m) => t + m.valor, 0);
+  $('iSelTxt').textContent = seleccion.size ? '· ' + seleccion.size + ' seleccionados (' + money(tSel) + ')' : '';
+  $('formPagado').classList.toggle('oculto', !seleccion.size);
+  const pag = ordenar(MOVS.filter(m => m.grupo === 'Ismocol' && m.estado === 'Pagado')).slice(0, 15);
+  $('listaPagados').innerHTML = pag.length ? pag.map(filaMov).join('') : '<p class="mut">Aún no hay recobros pagados.</p>';
+}
+$('listaPorCobrar').onchange = e => {
+  const id = e.target.dataset.sel; if (!id) return;
+  e.target.checked ? seleccion.add(id) : seleccion.delete(id); pintarIsmocol();
+};
+
+function pintarAjustes() {
+  $('siEfectivo').value = CONF.saldos.Efectivo ? Number(CONF.saldos.Efectivo).toLocaleString('es-CO') : '';
+  $('siBancolombia').value = CONF.saldos.Bancolombia ? Number(CONF.saldos.Bancolombia).toLocaleString('es-CO') : '';
+  $('siNequi').value = CONF.saldos.Nequi ? Number(CONF.saldos.Nequi).toLocaleString('es-CO') : '';
+  if (document.activeElement !== $('syncUrl')) $('syncUrl').value = CONF.sync.url || '';
+  if (document.activeElement !== $('syncToken')) $('syncToken').value = CONF.sync.token || '';
+  $('syncInfo').textContent = CONF.ultimoSync ? 'Última sincronización: ' + new Date(CONF.ultimoSync).toLocaleString('es-CO') : CONF.sync.url ? 'Aún no se ha sincronizado.' : '';
+  const dias = CONF.ultimoRespaldo ? Math.floor((Date.now() - new Date(CONF.ultimoRespaldo)) / 864e5) : null;
+  $('respaldoInfo').textContent = dias === null ? 'Nunca has creado una copia en archivo.' : 'Última copia hace ' + dias + ' día(s).';
+  $('ajPlantillas').innerHTML = CONF.plantillas.length ? CONF.plantillas.map(p => '<div class="mov"><div class="izq"><div>' + esc(p.nombre) + '</div><div class="mut">' +
+    p.grupo + ' · ' + p.cuenta + (p.valor ? ' · ' + money(p.valor) : '') + '</div></div><button class="mini peligro" data-borrarp="' + p.id + '">Quitar</button></div>').join('') : '<p class="mut">No tienes rápidos guardados.</p>';
+  $('version').textContent = 'Versión ' + VERSION;
+}
+$('ajPlantillas').onclick = async e => {
+  const b = e.target.closest('[data-borrarp]'); if (!b) return;
+  CONF.plantillas = CONF.plantillas.filter(p => p.id !== b.dataset.borrarp); await setCfg('plantillas', CONF.plantillas); pintar();
+};
+
+function pintar() {
+  const [a, m] = mesVista.split('-').map(Number);
+  $('mesTxt').textContent = MESES[m - 1] + (a !== new Date().getFullYear() ? ' ' + a : '');
+  pintarInicio(); pintarMovs(); pintarIsmocol(); pintarAjustes(); pintarEstadoSync();
+}
+
+// ---------------- Face ID (WebAuthn, solo en este teléfono) ----------------
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const deB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const azar = n => crypto.getRandomValues(new Uint8Array(n));
+const credFace = () => { try { return localStorage.getItem('faceid-cred'); } catch (e) { return null; } };
+async function registrarFace() {
+  const c = await navigator.credentials.create({ publicKey: {
+    challenge: azar(32), rp: { name: 'Cuentas Chicho', id: location.hostname },
+    user: { id: azar(16), name: 'chicho', displayName: 'Chicho' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' }, timeout: 60000 } });
+  localStorage.setItem('faceid-cred', b64(c.rawId));
+}
+async function verificarFace() {
+  await navigator.credentials.get({ publicKey: { challenge: azar(32), rpId: location.hostname, userVerification: 'required', timeout: 60000,
+    allowCredentials: [{ type: 'public-key', id: deB64(credFace()) }] } });
+}
+function bloquear() {
+  $('candado').classList.remove('oculto'); $('candadoErr').textContent = '';
+  $('candadoTxt').textContent = credFace() ? 'Desbloquea con Face ID' : 'Primera vez: activa Face ID para esta app';
+  $('btnDesbloquear').textContent = credFace() ? 'Desbloquear con Face ID' : 'Activar Face ID';
+}
+$('btnDesbloquear').onclick = async () => {
+  try {
+    if (!window.PublicKeyCredential) throw new Error('Este navegador no soporta Face ID para web');
+    if (!credFace()) await registrarFace();
+    await verificarFace();
+    $('candado').classList.add('oculto'); sincronizar();
+  } catch (e) { $('candadoErr').textContent = e.name === 'NotAllowedError' ? 'Cancelado. Toca de nuevo para intentarlo.' : 'No se pudo: ' + e.message; }
+};
+$('btnBorrarFace').onclick = () => { localStorage.removeItem('faceid-cred'); bloquear(); };
+let salida = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) salida = Date.now();
+  else { if (salida && Date.now() - salida > 120000) bloquear(); else sincronizar(); }
+});
+
+// ---------------- Arranque ----------------
+(async () => {
+  bloquear();
+  await abrirDB(); await cargar(); pintar();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
