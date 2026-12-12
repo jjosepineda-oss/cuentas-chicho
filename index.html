@@ -141,6 +141,17 @@
   <h2>Rápidos</h2>
   <div class="card" id="ajPlantillas"></div>
 
+  <h2>Empezar de cero</h2>
+  <div class="card">
+    <p class="mut">Borra todos los movimientos, fotos, saldos iniciales, rápidos y pagos fijos de este teléfono y de tu hoja de Google. Se conservan la conexión con la hoja y Face ID. No se puede deshacer: si quieres guardar algo, crea antes una copia.</p>
+    <button class="peligro" id="btnReiniciar">🗑️ Borrar todo y empezar de cero</button>
+    <div id="confirmarReinicio" class="oculto">
+      <label>Escribe BORRAR para confirmar</label>
+      <input id="txtReinicio" autocapitalize="characters" autocorrect="off">
+      <button class="peligro" id="btnReiniciarSi">Borrar definitivamente</button>
+    </div>
+  </div>
+
   <h2>Seguridad</h2>
   <div class="card">
     <p class="mut">Face ID se pide al abrir la app y tras 2 minutos en segundo plano.</p>

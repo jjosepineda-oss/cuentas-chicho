@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -483,6 +483,23 @@ setInterval(() => { if (!document.hidden) sincronizar(); }, 5 * 60 * 1000);
 $('btnGuardarSaldos').onclick = async () => {
   CONF.saldos = { Efectivo: num($('siEfectivo').value), Bancolombia: num($('siBancolombia').value), Nequi: num($('siNequi').value) };
   await setCfg('saldos', CONF.saldos); pintar(); toast('Saldos guardados'); sincronizar();
+};
+
+// ---------------- Empezar de cero ----------------
+$('btnReiniciar').onclick = () => { $('confirmarReinicio').classList.remove('oculto'); $('txtReinicio').value = ''; $('txtReinicio').focus(); };
+$('btnReiniciarSi').onclick = async () => {
+  if ($('txtReinicio').value.trim().toUpperCase() !== 'BORRAR') return toast('Escribe BORRAR para confirmar');
+  // Los ids borrados se envían a la hoja para quitarlos también allá.
+  const ids = MOVS.map(m => m.id).concat(CONF.borrados);
+  await tx('movs', 'readwrite', s => s.clear());
+  await tx('fotos', 'readwrite', s => s.clear());
+  await setCfg('saldos', { Efectivo: 0, Bancolombia: 0, Nequi: 0 });
+  await setCfg('plantillas', []); await setCfg('recurrentes', []);
+  await setCfg('borrados', CONF.sync.url ? ids : []);
+  try { localStorage.removeItem('ultimoSub'); } catch (e) {}
+  seleccion.clear(); $('confirmarReinicio').classList.add('oculto');
+  await cargar(); pintar(); toast('Todo borrado. Empiezas de cero.');
+  sincronizar();
 };
 
 // ---------------- Pintar ----------------
