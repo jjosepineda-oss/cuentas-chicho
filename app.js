@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -320,8 +320,28 @@ function llenarVacios(r, texto) {
   $('fAvisoValor').classList.toggle('oculto', !(r.valor && r.valorSeguro === false));
 }
 $('btnFotoRecibo').onclick = () => $('fileCamara').click();
-$('fileCamara').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+$('btnGaleria').onclick = () => $('fileGaleria').click();
+$('fileCamara').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await procesarFoto(f); };
+// Galería: una foto abre el formulario; varias se guardan como gastos "Por revisar" y se leen solas.
+$('fileGaleria').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  if (files.length === 1) return procesarFoto(files[0]);
+  const ahora = new Date().toISOString(); let n = 0;
+  toast('⏳ Guardando ' + files.length + ' fotos…');
+  for (const f of files) {
+    let blob; try { blob = await comprimir(f, 1800); } catch (err) { continue; }
+    const id = nuevoId();
+    await dbPut('fotos', { id, blob });
+    await dbPut('movs', { id, tipo: 'Gasto', valor: 0, concepto: '', fecha: hoy(), grupo: '', cuenta: chips('cCuenta') || 'Efectivo', cuentaDestino: '', estado: '',
+      revisar: true, porLeer: true, tieneFoto: true, fotoSubida: false, origen: 'galeria', creado: ahora, modificado: ahora, sincronizado: false });
+    n++;
+  }
+  await cargar(); pintar();
+  if (!puedeLeerEnLinea()) return toast(n + ' fotos guardadas en "Por revisar". Se leerán solas cuando haya internet y la sincronización esté configurada.');
+  toast('⏳ Leyendo ' + n + ' fotos…');
+  try { await leerPendientes(); } catch (err) { toast('Fotos guardadas; no se pudieron leer ahora (' + err.message + '). Se reintenta al sincronizar.'); }
+};
+async function procesarFoto(f) {
   let blob; try { blob = await comprimir(f, 1800); } catch (err) { return toast('No pude abrir la foto'); }
   await abrirHoja({ _foto: blob, _lectura: {} });
   $('fFecha').dataset.auto = '1';
@@ -341,7 +361,7 @@ $('fileCamara').onchange = async e => {
     if (turno !== hojaTurno) return;
     aviso.textContent = 'No se pudo leer ahora (' + err.message + '). Guarda y se intentará de nuevo.';
   }
-};
+}
 $('fFecha').addEventListener('input', () => { $('fFecha').dataset.auto = ''; });
 
 // Lee las fotos que quedaron pendientes por falta de internet.
@@ -352,7 +372,8 @@ async function leerPendientes() {
     const texto = await leerFoto(f.blob), r = leerRecibo(texto);
     const act = await dbGet('movs', m.id); if (!act) continue;
     Object.assign(act, {
-      valor: act.valor || r.valor || 0, fecha: r.fecha || act.fecha, concepto: act.concepto || r.comercio,
+      valor: act.valor || r.valor || 0, fecha: r.fecha || act.fecha, beneficiario: act.beneficiario || r.comercio,
+      trib: act.trib || (r.iva ? { ivaValor: r.iva } : null),
       nit: act.nit || r.nit, numFactura: act.numFactura || r.factura, textoRecibo: texto,
       porLeer: false, revisar: true, modificado: new Date().toISOString(), sincronizado: false
     });

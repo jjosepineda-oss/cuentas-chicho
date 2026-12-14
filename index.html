@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=1.5.0">
+<link rel="stylesheet" href="estilos.css?v=1.5.1">
 </head>
 <body>
 
@@ -47,8 +47,12 @@
   </div>
   <div class="card" id="barrasGrupo"></div>
 
-  <button id="btnFotoRecibo">📷 Foto del recibo</button>
+  <div class="fila">
+    <button id="btnFotoRecibo">📷 Tomar foto</button>
+    <button id="btnGaleria">🖼️ De la galería</button>
+  </div>
   <input type="file" id="fileCamara" accept="image/*" capture="environment" class="oculto">
+  <input type="file" id="fileGaleria" accept="image/*" multiple class="oculto">
   <div class="fila">
     <button class="sec" id="btnPegar">📋 Pegar del Atajo</button>
   </div>
@@ -272,6 +276,7 @@
       <button class="sec" id="btnImpPegar">📋 Pegar del Atajo</button>
     </div>
     <input type="file" id="fileImp" accept="image/*" multiple class="oculto">
+    <p class="mut">Puedes elegir varios pantallazos a la vez desde la galería.</p>
     <details><summary class="mut">Pegar o corregir el texto a mano</summary>
       <textarea id="impTexto" placeholder="Mantén presionado y elige Pegar"></textarea>
       <button class="sec" id="btnImpLeer">Leer este texto</button>
@@ -330,13 +335,13 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=1.5.0"></script>
+<script src="lector.js?v=1.5.1"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="impuestos.js?v=1.5.0"></script>
-<script src="legalizacion.js?v=1.5.0"></script>
-<script src="app.js?v=1.5.0"></script>
-<script src="legalizar.js?v=1.5.0"></script>
-<script src="importar.js?v=1.5.0"></script>
-<script src="ismocol.js?v=1.5.0"></script>
+<script src="impuestos.js?v=1.5.1"></script>
+<script src="legalizacion.js?v=1.5.1"></script>
+<script src="app.js?v=1.5.1"></script>
+<script src="legalizar.js?v=1.5.1"></script>
+<script src="importar.js?v=1.5.1"></script>
+<script src="ismocol.js?v=1.5.1"></script>
 </body>
 </html>

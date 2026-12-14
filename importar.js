@@ -52,7 +52,12 @@ $('impLista').onchange = e => {
 };
 
 $('btnImpFotos').onclick = () => {
-  if (!puedeLeerEnLinea()) return toast(CONF.sync.url ? 'Sin internet: usa el Atajo y "Pegar del Atajo"' : 'Conecta la hoja de Google en Ajustes o usa el Atajo');
+  if (!puedeLeerEnLinea()) {
+    // Ruta B sin servicio: el texto en vivo de Fotos del iPhone copia el texto del pantallazo.
+    $('impTexto').closest('details').open = true;
+    return estado((navigator.onLine ? 'Para leer pantallazos falta configurar la sincronización (Ajustes → Sincronización: dirección y clave). ' : 'Sin internet. ') +
+      'Mientras tanto: abre el pantallazo en Fotos, mantén presionado el texto → "Seleccionar todo" → "Copiar", y pégalo abajo; luego toca "Leer este texto".');
+  }
   $('fileImp').click();
 };
 $('fileImp').onchange = async e => {
