@@ -69,3 +69,11 @@ button.editar { width:auto; margin:0; padding:7px 10px; font-size:15px; backgrou
   body > *:not(#reporte) { display:none !important; }
   #reporte { position:static; padding:0; } .noImprimir { display:none !important; }
 }
+
+.impRes { background:#0e1830; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-top:8px; font-size:13px; }
+.impRes table { width:100%; border-collapse:collapse; } .impRes td { padding:2px 0; } .impRes td.v { text-align:right; }
+.impRes .nota { color:#c9a54a; font-size:12px; margin-top:4px; }
+#bloqueImp summary { margin-top:10px; font-weight:600; }
+select { width:100%; font:inherit; font-size:16px; color:var(--tx); background:#0e1830; border:1px solid var(--line); border-radius:10px; padding:11px; }
+#plaLista .mov { align-items:center; }
+#hoja { z-index:30; }

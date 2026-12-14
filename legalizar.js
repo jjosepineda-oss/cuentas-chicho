@@ -142,7 +142,7 @@ $('filePdf').onchange = async e => {
 $('cLista').onclick = async e => {
   const b = e.target.closest('[data-crear]'); if (!b) return;
   const r = CONCILIACION.recibos.find(x => x.id === b.dataset.crear); if (!r) return;
-  await abrirHoja({ tipo: 'Gasto', grupo: 'Ismocol', subgrupo: CONCILIACION.sub, estado: 'Por cobrar', valor: r.valor, concepto: r.comercio,
+  await abrirHoja({ tipo: 'Gasto', grupo: 'Ismocol', subgrupo: CONCILIACION.sub, estado: 'Por cobrar', valor: r.valor, beneficiario: r.comercio, trib: r.iva ? { ivaValor: r.iva } : null,
     fecha: r.fecha || hoy(), nit: r.nit, numFactura: r.factura, textoRecibo: r.texto, _foto: await unirImagenes(r.imagenes), _lectura: {} });
 };
 $('btnAdjuntarSoportes').onclick = async () => {

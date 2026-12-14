@@ -63,6 +63,23 @@
     return m ? m[1].replace(/\s/g, '') : '';
   }
 
+  // IVA y subtotal discriminados en la factura.
+  function leerIvaSubtotal(lineas) {
+    let iva = 0, sub = 0;
+    lineas.forEach((l, i) => {
+      if (/rete|reten|r[eé]gimen|responsable|no responsable|base|excluid|exent/i.test(l)) return;
+      if (/\bI\.?V\.?A\b/i.test(l)) {
+        let v = montos(l.replace(/\d{1,2}(?:[.,]\d+)?\s?%/g, '')); if (!v.length && lineas[i + 1]) v = montos(lineas[i + 1]);
+        if (v.length) iva = Math.max(iva, ...v);
+      }
+      if (/sub\s*-?\s*total|valor antes de iva|total antes de iva|base gravable|gravado/i.test(l) && !/iva\s*$/i.test(l)) {
+        let v = montos(l); if (!v.length && lineas[i + 1]) v = montos(lineas[i + 1]);
+        if (v.length) sub = Math.max(sub, ...v);
+      }
+    });
+    return { iva, subtotal: sub };
+  }
+
   // Número de factura: "Factura electrónica de venta No. FE-998", "Factura POS 12345", "No. Factura: SETP990001"
   function leerFactura(texto) {
     const lineas = texto.split('\n');
@@ -103,6 +120,7 @@
       comercio: leerComercio(lineas),
       nit: leerNit(t),
       factura: leerFactura(t),
+      ...(() => { const x = leerIvaSubtotal(lineas); return { iva: x.iva, subtotal: x.subtotal }; })(),
       cuenta: leerCuenta(t),
       ingreso: /te\s*(envi|lleg|recib)|recibiste|abono\s*recibido|consignaci[oó]n\s*recibida/i.test(t)
     };

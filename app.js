@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -123,8 +123,10 @@ function ajustarHoja() {
   $('bloqueGrupo').classList.toggle('oculto', tipo === 'Traslado');
   $('bloqueDestino').classList.toggle('oculto', tipo !== 'Traslado');
   $('bloqueNit').classList.toggle('oculto', tipo === 'Traslado');
+  $('bloqueBenef').classList.toggle('oculto', tipo === 'Traslado');
   $('lblCuenta').textContent = tipo === 'Traslado' ? 'Desde la cuenta' : tipo === 'Ingreso' ? 'Entró a la cuenta' : 'Pagado con';
   $('bloqueIsmocol').classList.toggle('oculto', !(tipo === 'Gasto' && chips('cGrupo') === 'Ismocol'));
+  if (window.Trib) Trib.recalcular();
   $('lblPlantilla').classList.toggle('oculto', !!editando || tipo === 'Traslado');
 }
 async function abrirHoja(d = {}) {
@@ -141,7 +143,11 @@ async function abrirHoja(d = {}) {
   chips('cDestino', d.cuentaDestino || (d.cuenta === 'Bancolombia' ? 'Efectivo' : 'Bancolombia'));
   $('fTexto').value = d.textoRecibo || '';
   $('fNit').value = d.nit || ''; $('fFactura').value = d.numFactura || ''; $('fCentro').value = d.centroCosto || '';
-  $('listaCentros').innerHTML = [...new Set(MOVS.map(m => m.centroCosto).filter(Boolean))].sort().map(c => '<option value="' + esc(c) + '">').join('');
+  $('fBenef').value = d.beneficiario || ''; $('fPlaca').value = d.placa || '';
+  const conocidos = window.Legalizacion ? Legalizacion.CENTROS : [];
+  $('listaCentros').innerHTML = conocidos.map(x => '<option value="' + x.c + '">' + esc(x.r) + '</option>').join('') +
+    [...new Set(MOVS.map(m => m.centroCosto).filter(c => c && !conocidos.some(x => x.c === c)))].sort().map(c => '<option value="' + esc(c) + '">').join('');
+  if (window.Trib) Trib.abrir(d);
   $('fLeyendo').classList.add('oculto'); hojaTurno++; $('fFecha').dataset.auto = '';
   $('chkPlantilla').checked = false;
   $('fAvisoValor').classList.toggle('oculto', !(d._lectura && d._lectura.valor && d._lectura.valorSeguro === false));
@@ -208,7 +214,10 @@ function leerHoja() {
     subgrupo: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cSub') : (editando && editando.tipo === 'Ingreso' ? editando.subgrupo || '' : ''),
     textoRecibo: $('fTexto').value,
     nit: tipo === 'Traslado' ? '' : $('fNit').value.trim(), numFactura: tipo === 'Traslado' ? '' : $('fFactura').value.trim().toUpperCase(),
-    centroCosto: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? $('fCentro').value.trim().toUpperCase() : ''
+    centroCosto: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? $('fCentro').value.trim().toUpperCase() : '',
+    beneficiario: tipo === 'Traslado' ? '' : $('fBenef').value.trim(),
+    placa: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? $('fPlaca').value.trim().toUpperCase() : '',
+    trib: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' && window.Trib ? Trib.leer() : null
   };
 }
 async function guardarHoja(revisar) {
@@ -220,6 +229,8 @@ async function guardarHoja(revisar) {
   if (d.tipo === 'Traslado' && d.cuenta === d.cuentaDestino) return toast('El traslado debe ser entre cuentas distintas');
   if (d.tipo !== 'Traslado' && !d.grupo) return toast('Elige el grupo: Personal, Casa o Ismocol');
   if (d.tipo === 'Gasto' && d.grupo === 'Ismocol' && !d.subgrupo) return toast('Elige Caja menor u Operacional');
+  if (d.tipo === 'Gasto' && d.grupo === 'Ismocol' && !d.centroCosto && !revisar) { $('fCentro').focus(); return toast('Escribe o elige el centro de costo'); }
+  if (window.Trib && d.trib) Trib.recordarProveedor(d.nit, d.trib);
   if (d.subgrupo && d.tipo === 'Gasto') try { localStorage.setItem('ultimoSub', d.subgrupo); } catch (e) {}
   // Duplicados: mismo valor y fecha (otro movimiento)
   if (!$('btnGuardar').dataset.forzar && d.valor) {
@@ -280,7 +291,8 @@ $('btnPegar').onclick = async () => {
 $('btnReleer').onclick = () => {
   const r = leerRecibo($('fTexto').value);
   if (r.valor) $('fValor').value = r.valor.toLocaleString('es-CO');
-  if (r.comercio && !$('fConcepto').value) $('fConcepto').value = r.comercio;
+  if (r.comercio && !$('fBenef').value) $('fBenef').value = r.comercio;
+  if (r.iva && !num($('fIvaV').value)) $('fIvaV').value = r.iva.toLocaleString('es-CO');
   if (r.fecha) $('fFecha').value = r.fecha;
   if (r.cuenta) chips('cCuenta', r.cuenta);
   if (r.nit) $('fNit').value = r.nit;
@@ -297,7 +309,9 @@ async function leerFoto(blob) {
 function llenarVacios(r, texto) {
   // Solo completa lo que el usuario no ha escrito.
   if (r.valor && !num($('fValor').value)) $('fValor').value = r.valor.toLocaleString('es-CO');
-  if (r.comercio && !$('fConcepto').value.trim()) $('fConcepto').value = r.comercio;
+  if (r.comercio && !$('fBenef').value.trim()) $('fBenef').value = r.comercio;
+  if (r.iva && !num($('fIvaV').value)) $('fIvaV').value = r.iva.toLocaleString('es-CO');
+  if (window.Trib) Trib.alLeerNit();
   if (r.fecha && $('fFecha').dataset.auto === '1') $('fFecha').value = r.fecha;
   if (r.nit && !$('fNit').value.trim()) $('fNit').value = r.nit;
   if (r.factura && !$('fFactura').value.trim()) $('fFactura').value = r.factura;
@@ -440,8 +454,11 @@ async function compartirArchivo(blob, nombre, tipo) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return true;
 }
 function filasExcel(lista) {
-  return lista.map(m => ({ Fecha: m.fecha, Tipo: m.tipo, Grupo: m.grupo, 'Subgrupo Ismocol': m.subgrupo || '', Concepto: m.concepto, Valor: m.tipo === 'Gasto' ? -m.valor : m.valor,
-    Cuenta: m.cuenta, 'Hacia cuenta': m.cuentaDestino || '', NIT: m.nit || '', 'N° factura': m.numFactura || '', 'Centro de costo': m.centroCosto || '', 'Estado Ismocol': m.estado || '', 'Fecha pago Ismocol': m.fechaPago || '', 'Tiene soporte': m.tieneFoto ? 'Sí' : 'No' }));
+  return lista.map(m => { const t = window.Trib && m.grupo === 'Ismocol' && m.tipo === 'Gasto' ? Trib.calcularMov(m) : null;
+    return { Fecha: m.fecha, Tipo: m.tipo, Grupo: m.grupo, 'Subgrupo Ismocol': m.subgrupo || '', Concepto: m.concepto, Proveedor: m.beneficiario || '', Valor: m.tipo === 'Gasto' ? -m.valor : m.valor,
+    Cuenta: m.cuenta, 'Hacia cuenta': m.cuentaDestino || '', NIT: m.nit || '', 'N° factura': m.numFactura || '', 'Centro de costo': m.centroCosto || '', Placa: m.placa || '',
+    Base: t ? t.base : '', IVA: t ? t.iva : '', 'Imp. consumo': t ? t.inc : '', 'Rete fuente': t ? t.rteFte : '', 'Rete IVA': t ? t.reteIva : '', 'Rete ICA': t ? t.reteIca : '', 'Neto a legalizar': t ? t.neto : '',
+    'Estado Ismocol': m.estado || '', 'Fecha pago Ismocol': m.fechaPago || '', 'Tiene soporte': m.tieneFoto ? 'Sí' : 'No' }; });
 }
 async function exportarExcel(lista, hojaNombre, archivo) {
   if (!window.XLSX) return toast('Cargando Excel… intenta de nuevo');
@@ -597,7 +614,7 @@ const filaMov = m => {
   const signo = m.tipo === 'Ingreso' ? '+' : m.tipo === 'Gasto' ? '−' : '';
   const color = m.tipo === 'Ingreso' ? 'verde' : m.tipo === 'Traslado' ? 'mut' : '';
   const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : (m.grupo || '<span class="naranja">Sin clasificar</span>') + (m.grupo === 'Ismocol' && m.subgrupo ? ' ' + m.subgrupo.toLowerCase() : '') + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
-  return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.porLeer ? '⏳ ' : m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.tipo) +
+  return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.porLeer ? '⏳ ' : m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.beneficiario || m.tipo) +
     '</div><div class="mut">' + m.fecha.slice(8) + '/' + m.fecha.slice(5, 7) + ' · ' + det + (m.sincronizado ? '' : ' · ⏳') + '</div></div><div class="movDer"><b class="' + color + '">' + signo + money(m.valor).replace('−', '') + '</b>' + botonEditar(m.id) + '</div></div>';
 };
 const botonEditar = id => '<button class="editar" data-editar="' + id + '" aria-label="Editar">✏️</button>';
@@ -677,7 +694,7 @@ function pintarIsmocol() {
   const pagMes = MOVS.filter(m => esGastoIsmocol(m) && (!sub || m.subgrupo === sub) && m.estado === 'Pagado' && (m.fechaPago || m.fecha).startsWith(mesVista));
   $('iPag').textContent = money(pagMes.reduce((t, m) => t + m.valor, 0));
   $('listaPorCobrar').innerHTML = pc.length ? pc.map(m => '<div class="mov"><label class="check" style="margin:0;flex:1;min-width:0"><input type="checkbox" data-sel="' + m.id + '"' +
-    (seleccion.has(m.id) ? ' checked' : '') + '><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + esc(m.concepto || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + (m.centroCosto ? ' · CC ' + esc(m.centroCosto) : '') + '</div></div></label><div class="movDer"><b>' + money(m.valor) + '</b>' + botonEditar(m.id) + '</div></div>').join('')
+    (seleccion.has(m.id) ? ' checked' : '') + '><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + esc(m.concepto || m.beneficiario || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + (m.centroCosto ? ' · CC ' + esc(m.centroCosto) : '') + '</div></div></label><div class="movDer"><b>' + money(m.valor) + '</b>' + botonEditar(m.id) + '</div></div>').join('')
     : '<p class="mut">Nada pendiente por cobrar' + (sub ? ' en ' + sub.toLowerCase() : '') + '.</p>';
   const tSel = pc.filter(m => seleccion.has(m.id)).reduce((t, m) => t + m.valor, 0);
   $('iSelTxt').textContent = seleccion.size ? '· ' + seleccion.size + ' seleccionados (' + money(tSel) + ')' : '';

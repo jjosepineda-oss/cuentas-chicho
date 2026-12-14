@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=1.4.0">
+<link rel="stylesheet" href="estilos.css?v=1.5.0">
 </head>
 <body>
 
@@ -127,6 +127,7 @@
   <div class="fila">
     <button class="sec" id="btnReporte">🧾 Reporte con soportes</button>
     <button class="sec" id="btnExcelIsmocol">⬇️ Excel</button>
+    <button id="btnPlanilla">📄 Planilla de legalización (Excel)</button>
   </div>
   <h2>Pagados recientes</h2>
   <div class="card" id="listaPagados"></div>
@@ -200,7 +201,8 @@
     <p class="aviso oculto" id="fAvisoValor">Revisa el valor: el recibo no decía "total" claramente.</p>
     <p class="aviso oculto" id="fAvisoAlza"></p>
     <p class="aviso oculto" id="fLeyendo"></p>
-    <label>Concepto / proveedor</label><input id="fConcepto" placeholder="Ej: almuerzo">
+    <label>Concepto</label><input id="fConcepto" placeholder="Ej: suministro, taxis, almuerzo">
+    <div id="bloqueBenef"><label>Proveedor / beneficiario</label><input id="fBenef" autocapitalize="words" placeholder="Nombre en la factura"></div>
     <div class="fila" id="bloqueNit">
       <div><label>NIT</label><input id="fNit" inputmode="numeric" placeholder="900.123.456-7"></div>
       <div><label>N° factura</label><input id="fFactura" autocapitalize="characters" placeholder="FE-123"></div>
@@ -212,9 +214,26 @@
       <div id="bloqueIsmocol" class="oculto">
         <label>Tipo de gasto Ismocol</label>
         <div class="chips" id="cSub"><div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div></div>
-        <label>Centro de costo</label>
-        <input id="fCentro" list="listaCentros" autocapitalize="characters" placeholder="Escribe o elige">
+        <label>Centro de costo *</label>
+        <input id="fCentro" list="listaCentros" autocapitalize="characters" placeholder="Elige de la lista o escríbelo">
         <datalist id="listaCentros"></datalist>
+        <p class="mut" id="fCentroNombre"></p>
+        <label>Placa (opcional)</label><input id="fPlaca" autocapitalize="characters" placeholder="Ej: GHO095">
+        <details id="bloqueImp" open>
+          <summary>IVA y retenciones</summary>
+          <label>Tipo de compra o gasto</label><select id="fTrib"></select>
+          <label>Proveedor</label>
+          <div class="chips" id="cProv"><div class="chip on" data-v="PJ">Empresa</div><div class="chip" data-v="PN">Persona declarante</div><div class="chip" data-v="PNN">Persona no declarante</div></div>
+          <label class="check"><input type="checkbox" id="chkAutoret"> Autorretenedor (no se le retiene renta)</label>
+          <label class="check"><input type="checkbox" id="chkGranC"> Gran contribuyente (no se le retiene IVA)</label>
+          <label class="check"><input type="checkbox" id="chkResp"> Cobra IVA (responsable de IVA)</label>
+          <div class="fila">
+            <div><label>IVA de la factura</label><input id="fIvaV" inputmode="numeric" placeholder="Automático"></div>
+            <div><label>Tarifa IVA</label><select id="fIvaT"><option value="">Automática</option><option value="19">19 %</option><option value="5">5 %</option><option value="0">Sin IVA</option><option value="INC">Consumo 8 %</option></select></div>
+          </div>
+          <div class="fila"><div><label>ReteICA %</label><input id="fIca" inputmode="decimal" value="1"></div><div></div></div>
+          <div id="fImpRes" class="impRes"></div>
+        </details>
         <label>Estado Ismocol</label>
         <div class="chips" id="cEstado"><div class="chip on" data-v="Por cobrar">Por cobrar</div><div class="chip" data-v="Pagado">Pagado</div></div>
       </div>
@@ -264,6 +283,26 @@
 </div>
 
 <!-- Hoja de pago fijo -->
+<div class="hoja oculto" id="hojaPla">
+  <div class="hojaCaja">
+    <div class="hojaTop"><b>Planilla de legalización</b><button class="icono" id="btnCerrarPla" aria-label="Cerrar">✕</button></div>
+    <div class="chips" id="cPlaTipo"><div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div></div>
+    <p class="mut" id="plaFormato"></p>
+    <button class="sec" id="btnPlaFormato">📂 Cargar archivo de formatos (.xlsx)</button>
+    <input type="file" id="filePlaFormato" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="oculto">
+    <label>Fecha del reembolso</label><input id="plaFecha" type="date">
+    <div id="plaCaja"><label>Fecha del último reembolso</label><input id="plaUltimo" type="date"></div>
+    <div id="plaOper" class="oculto">
+      <label>Menos anticipos</label><input id="plaAnticipos" class="dinero" inputmode="numeric" placeholder="$0">
+      <label>Justificación</label><input id="plaJustif" placeholder="Ej: tecnomecánicas y gastos de transporte">
+    </div>
+    <label>Gastos por legalizar</label>
+    <div id="plaLista"></div>
+    <div id="plaAvisos"></div>
+    <div id="plaTotales" class="impRes"></div>
+    <button id="btnPlaGenerar">📄 Generar Excel</button>
+  </div>
+</div>
 <div class="hoja oculto" id="hojaRec">
   <div class="hojaCaja">
     <div class="hojaTop"><b id="recTitulo">Pago fijo</b><button class="icono" id="btnCerrarRec" aria-label="Cerrar">✕</button></div>
@@ -291,10 +330,13 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=1.4.0"></script>
+<script src="lector.js?v=1.5.0"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="app.js?v=1.4.0"></script>
-<script src="legalizar.js?v=1.4.0"></script>
-<script src="importar.js?v=1.4.0"></script>
+<script src="impuestos.js?v=1.5.0"></script>
+<script src="legalizacion.js?v=1.5.0"></script>
+<script src="app.js?v=1.5.0"></script>
+<script src="legalizar.js?v=1.5.0"></script>
+<script src="importar.js?v=1.5.0"></script>
+<script src="ismocol.js?v=1.5.0"></script>
 </body>
 </html>
