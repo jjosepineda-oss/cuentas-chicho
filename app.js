@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -302,9 +302,56 @@ $('btnReleer').onclick = () => {
 
 // ---------------- Foto del recibo (lectura en tu Drive) ----------------
 const puedeLeerEnLinea = () => !!(CONF.sync.url && CONF.sync.token && navigator.onLine);
-async function leerFoto(blob) {
-  const j = await llamarServicio({ accion: 'ocr', data: await blobA64(blob) });
-  return j.texto || '';
+// Lee el texto de una imagen. Ruta A: OCR de tu Google Drive (mejor con fotos de recibos).
+// Ruta B: lector dentro del teléfono (Tesseract), sin internet y sin subir nada; se descarga una vez (~10 MB).
+async function leerFoto(blob, avance) {
+  if (puedeLeerEnLinea()) {
+    try { const j = await llamarServicio({ accion: 'ocr', data: await blobA64(blob) }); if ((j.texto || '').trim()) return j.texto; }
+    catch (err) { console.warn('OCR del servicio falló, uso el del teléfono', err.message); }
+  }
+  return leerFotoLocal(blob, avance);
+}
+let ocrLocal = null;
+// Mejora la imagen para el lector del teléfono: escala de grises, fondo oscuro invertido y contraste alto,
+// para que los textos grises pequeños (fechas de Wallet / Bancolombia) no se pierdan.
+async function prepararParaOcr(blob) {
+  const img = await createImageBitmap(blob);
+  const esc = img.width < 1400 ? 2 : 1, w = img.width * esc, h = img.height * esc;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h), p = d.data; let suma = 0;
+  for (let i = 0; i < p.length; i += 4) { const g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; p[i] = g; suma += g; }
+  const oscuro = suma / (p.length / 4) < 110;
+  for (let i = 0; i < p.length; i += 4) {
+    let g = p[i]; if (oscuro) g = 255 - g;
+    g = g < 200 ? Math.max(0, (g - 60) * 0.6) : 255; // gris de texto -> casi negro; fondos claros -> blanco
+    p[i] = p[i + 1] = p[i + 2] = g;
+  }
+  x.putImageData(d, 0, 0);
+  return await new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+function textoAvance(m) {
+  const p = m.progress ? ' ' + Math.round(m.progress * 100) + '%' : '';
+  if (/load|download|initializ/i.test(m.status)) return 'Preparando el lector del teléfono (solo la primera vez)…' + p;
+  return 'Leyendo…' + p;
+}
+function cargarScript(src) {
+  return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No pude cargar ' + src)); document.head.appendChild(s); });
+}
+const errorLector = () => new Error(navigator.onLine ? 'no se pudo cargar el lector del teléfono' : 'sin internet y el lector del teléfono aún no se ha descargado');
+async function leerFotoLocal(blob, avance) {
+  if (!ocrLocal) ocrLocal = (async () => {
+    if (!window.Tesseract) { try { await cargarScript('ocr/tesseract.min.js'); } catch (e) {} }
+    if (!window.Tesseract) throw errorLector();
+    const base = new URL('ocr/', location.href).href;
+    return Tesseract.createWorker('spa', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base.slice(0, -1), gzip: true,
+      logger: m => { if (window.__ocrAvance && m.status) window.__ocrAvance(m); } });
+  })().catch(err => { ocrLocal = null; throw err; });
+  window.__ocrAvance = avance || null;
+  const w = await ocrLocal;
+  const { data } = await w.recognize(await prepararParaOcr(blob));
+  window.__ocrAvance = null;
+  return data.text || '';
 }
 function llenarVacios(r, texto) {
   // Solo completa lo que el usuario no ha escrito.
@@ -337,7 +384,6 @@ $('fileGaleria').onchange = async e => {
     n++;
   }
   await cargar(); pintar();
-  if (!puedeLeerEnLinea()) return toast(n + ' fotos guardadas en "Por revisar". Se leerán solas cuando haya internet y la sincronización esté configurada.');
   toast('⏳ Leyendo ' + n + ' fotos…');
   try { await leerPendientes(); } catch (err) { toast('Fotos guardadas; no se pudieron leer ahora (' + err.message + '). Se reintenta al sincronizar.'); }
 };
@@ -347,19 +393,16 @@ async function procesarFoto(f) {
   $('fFecha').dataset.auto = '1';
   const aviso = $('fLeyendo'), turno = hojaTurno;
   aviso.classList.remove('oculto');
-  if (!puedeLeerEnLinea()) {
-    aviso.textContent = CONF.sync.url ? '📶 Sin internet: guarda así y la foto se leerá sola al volver la señal.' : 'Para leer la foto conecta la hoja de Google en Ajustes. Mientras tanto, escribe los datos.';
-    return;
-  }
   aviso.textContent = '⏳ Leyendo el recibo…';
   try {
-    const texto = await leerFoto(blob);
+    const texto = await leerFoto(blob, m => { if (turno === hojaTurno) aviso.textContent = '⏳ ' + textoAvance(m); });
     if (turno !== hojaTurno) return; // el formulario ya cambió
     const r = leerRecibo(texto); llenarVacios(r, texto);
     aviso.textContent = r.valor ? '✓ Leído: revisa los datos y guarda.' : 'Leí la foto pero no encontré el valor: escríbelo.';
   } catch (err) {
     if (turno !== hojaTurno) return;
-    aviso.textContent = 'No se pudo leer ahora (' + err.message + '). Guarda y se intentará de nuevo.';
+    aviso.textContent = navigator.onLine ? 'No se pudo leer ahora (' + err.message + '). Guarda y se intentará de nuevo.'
+      : '📶 Sin internet: guarda así y la foto se leerá sola al volver la señal.';
   }
 }
 $('fFecha').addEventListener('input', () => { $('fFecha').dataset.auto = ''; });

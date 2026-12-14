@@ -151,6 +151,9 @@
         const d = new Date(ref); let back = (d.getDay() - i + 7) % 7; if (back === 0) back = 7; d.setDate(d.getDate() - back); return isoDe(d);
       }
     }
+    // Error típico del lector: "7/12/26" leído como "71/12/26" (día imposible): se prueba con el primer dígito.
+    m = t.match(/^\s*(\d)(\d)\/(\d{1,2})\/(\d{2,4})\s*$/);
+    if (m && +(m[1] + m[2]) > 31) { let a = +m[4]; if (a < 100) a += 2000; const f = fechaValida(a, +m[3], +m[1]); if (f) return f; }
     return null;
   }
   const RE_MONTO_MOV = /([+\-−–]\s?)?\$\s?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?(?!\d)|([+\-−–]\s?)\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?(?!\d)/g;

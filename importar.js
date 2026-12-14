@@ -24,10 +24,11 @@ function yaRegistrado(x, cuenta, tomados) {
 function marcarRegistrados() {
   const cuenta = chips('iCuenta'), tomados = new Set();
   IMPORTADOS.forEach(x => {
-    const m = yaRegistrado(x, cuenta, tomados);
-    x.registrado = m ? (m.concepto || m.grupo || 'registrado') + ' · ' + m.fecha : '';
+    const m = yaRegistrado(x, cuenta, tomados), antes = x.regId;
+    x.registrado = m ? (m.concepto || m.beneficiario || m.grupo || 'registrado') + ' · ' + m.fecha : '';
+    x.regId = m ? m.id : '';
     if (m) tomados.add(m.id);
-    if (!x.tocado) x.marcado = !m;
+    if (!x.tocado || (m && !antes)) x.marcado = !m; // recién registrado (p. ej. desde ✏️): se desmarca
   });
 }
 function agregarTexto(texto) {
@@ -42,7 +43,8 @@ function pintarImportados() {
   $('impLista').innerHTML = IMPORTADOS.length ? '<div class="card">' + IMPORTADOS.map(x =>
     '<label class="imp"><input type="checkbox" data-imp="' + x.id + '"' + (x.marcado ? ' checked' : '') + '><div class="izq"><div>' + esc(x.descripcion) +
     (x.registrado ? '<span class="etq">ya registrado</span>' : '') + '</div><div class="mut">' + x.fecha + (x.fechaSegura ? '' : ' (fecha supuesta)') + ' · ' + x.tipo +
-    (x.registrado ? ' · ' + esc(x.registrado) : '') + '</div></div><b class="' + (x.tipo === 'Ingreso' ? 'verde' : '') + '">' + (x.tipo === 'Ingreso' ? '+' : '−') + money(x.valor).replace('−', '') + '</b></label>').join('') + '</div>' : '';
+    (x.registrado ? ' · ' + esc(x.registrado) : '') + '</div></div><div class="movDer"><b class="' + (x.tipo === 'Ingreso' ? 'verde' : '') + '">' + (x.tipo === 'Ingreso' ? '+' : '−') + money(x.valor).replace('−', '') + '</b>' +
+    (x.regId ? botonEditar(x.regId) : '<button class="editar" data-impedit="' + x.id + '" aria-label="Completar y guardar">✏️</button>') + '</div></label>').join('') + '</div>' : '';
   $('btnImpGuardar').textContent = 'Agregar ' + n + ' movimiento(s) a ' + chips('iCuenta');
   $('btnImpGuardar').classList.toggle('oculto', !n);
 }
@@ -51,22 +53,28 @@ $('impLista').onchange = e => {
   x.marcado = e.target.checked; x.tocado = true; pintarImportados();
 };
 
-$('btnImpFotos').onclick = () => {
-  if (!puedeLeerEnLinea()) {
-    // Ruta B sin servicio: el texto en vivo de Fotos del iPhone copia el texto del pantallazo.
-    $('impTexto').closest('details').open = true;
-    return estado((navigator.onLine ? 'Para leer pantallazos falta configurar la sincronización (Ajustes → Sincronización: dirección y clave). ' : 'Sin internet. ') +
-      'Mientras tanto: abre el pantallazo en Fotos, mantén presionado el texto → "Seleccionar todo" → "Copiar", y pégalo abajo; luego toca "Leer este texto".');
-  }
-  $('fileImp').click();
-};
+$('btnImpFotos').onclick = () => $('fileImp').click();
+$('btnImpCamara').onclick = () => $('fileImpCam').click();
+$('fileImpCam').onchange = e => $('fileImp').onchange(e);
+// ✏️ en una fila nueva: abre el formulario completo con lo leído; al guardar, la fila pasa a "ya registrado".
+$('impLista').addEventListener('click', e => {
+  const b = e.target.closest('[data-impedit]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const x = IMPORTADOS.find(i => i.id === b.dataset.impedit); if (!x) return;
+  abrirHoja({ tipo: x.tipo, valor: x.valor, concepto: x.descripcion, fecha: x.fecha, cuenta: chips('iCuenta'), grupo: '' });
+}, true);
+$('btnImpManual').onclick = () => abrirHoja({ tipo: 'Gasto', cuenta: chips('iCuenta'), fecha: hoy() });
+// Cada vez que la app se repinta (p. ej. tras guardar desde ✏️) se vuelve a revisar qué ya está registrado.
+const pintarAntesImp = pintar;
+pintar = function () { const r = pintarAntesImp.apply(this, arguments);
+  if (!$('hojaImp').classList.contains('oculto') && IMPORTADOS.length) { marcarRegistrados(); pintarImportados(); } return r; };
 $('fileImp').onchange = async e => {
   const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
   let total = 0;
   for (let i = 0; i < files.length; i++) {
     estado('⏳ Leyendo pantallazo ' + (i + 1) + ' de ' + files.length + '…');
     try {
-      const texto = await leerFoto(await comprimir(files[i], 2000));
+      const texto = await leerFoto(await comprimir(files[i], 2400), m => estado('⏳ Pantallazo ' + (i + 1) + ' de ' + files.length + ': ' + textoAvance(m)));
       $('impTexto').value += ($('impTexto').value ? '\n' : '') + texto;
       total += agregarTexto(texto);
     } catch (err) { estado('No se pudo leer el pantallazo ' + (i + 1) + ': ' + err.message); return; }

@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=1.5.1">
+<link rel="stylesheet" href="estilos.css?v=1.6.0">
 </head>
 <body>
 
@@ -268,21 +268,24 @@
 <div class="hoja oculto" id="hojaImp">
   <div class="hojaCaja">
     <div class="hojaTop"><b>Importar movimientos</b><button class="icono" id="btnCerrarImp" aria-label="Cerrar">✕</button></div>
-    <p class="mut">Pantallazos de los movimientos de Bancolombia o de Apple Pay (Wallet). La app saca cada movimiento, marca los que ya tienes y agrega los que faltan. Después los clasificas en "Por revisar".</p>
+    <p class="mut">Pantallazos o fotos de los movimientos de Bancolombia, Nequi o Apple Pay. La app saca cada movimiento, marca los que ya tienes registrados y te deja agregar los que faltan. Toca ✏️ en cualquier fila para completarla o corregirla.</p>
     <label>¿De qué cuenta son estos movimientos?</label>
     <div class="chips" id="iCuenta"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
     <div class="fila">
-      <button id="btnImpFotos">🖼️ Elegir pantallazos</button>
-      <button class="sec" id="btnImpPegar">📋 Pegar del Atajo</button>
+      <button id="btnImpFotos">🖼️ De la galería</button>
+      <button id="btnImpCamara">📷 Tomar foto</button>
     </div>
+    <button class="sec" id="btnImpPegar">📋 Pegar del Atajo</button>
     <input type="file" id="fileImp" accept="image/*" multiple class="oculto">
-    <p class="mut">Puedes elegir varios pantallazos a la vez desde la galería.</p>
+    <input type="file" id="fileImpCam" accept="image/*" capture="environment" class="oculto">
+    <p class="mut">En la galería puedes elegir varios pantallazos a la vez.</p>
     <details><summary class="mut">Pegar o corregir el texto a mano</summary>
       <textarea id="impTexto" placeholder="Mantén presionado y elige Pegar"></textarea>
       <button class="sec" id="btnImpLeer">Leer este texto</button>
     </details>
     <p class="aviso oculto" id="impEstado"></p>
     <div id="impLista"></div>
+    <button class="sec" id="btnImpManual">➕ Agregar uno a mano</button>
     <button class="ok oculto" id="btnImpGuardar">Agregar los movimientos marcados</button>
   </div>
 </div>
@@ -335,13 +338,13 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=1.5.1"></script>
+<script src="lector.js?v=1.6.0"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="impuestos.js?v=1.5.1"></script>
-<script src="legalizacion.js?v=1.5.1"></script>
-<script src="app.js?v=1.5.1"></script>
-<script src="legalizar.js?v=1.5.1"></script>
-<script src="importar.js?v=1.5.1"></script>
-<script src="ismocol.js?v=1.5.1"></script>
+<script src="impuestos.js?v=1.6.0"></script>
+<script src="legalizacion.js?v=1.6.0"></script>
+<script src="app.js?v=1.6.0"></script>
+<script src="legalizar.js?v=1.6.0"></script>
+<script src="importar.js?v=1.6.0"></script>
+<script src="ismocol.js?v=1.6.0"></script>
 </body>
 </html>

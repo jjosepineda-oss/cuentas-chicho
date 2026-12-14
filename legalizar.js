@@ -45,8 +45,7 @@ async function leerPdfs(files, avisar) {
       let texto = await textoPagina(pg), fuente = 'texto';
       const imagen = await imagenPagina(pg, 1.6);
       if (texto.replace(/\s/g, '').length < 40) { // página escaneada: necesita lectura de imagen
-        if (puedeLeerEnLinea()) { try { texto = await leerFoto(imagen); fuente = 'foto'; } catch (e) { texto = ''; fuente = 'error'; } }
-        else { texto = ''; fuente = 'sin internet'; }
+        try { texto = await leerFoto(imagen); fuente = 'foto'; } catch (e) { texto = ''; fuente = 'error'; }
       }
       const r = leerRecibo(texto);
       // Una página sin valor ni NIT en el mismo archivo se toma como continuación de la anterior.
