@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -134,7 +134,7 @@ async function abrirHoja(d = {}) {
   $('fValor').value = d.valor ? Number(d.valor).toLocaleString('es-CO') : '';
   $('fConcepto').value = d.concepto || '';
   $('fFecha').value = d.fecha || hoy();
-  chips('cGrupo', d.grupo || 'Personal');
+  chips('cGrupo', d.grupo !== undefined && d.id ? d.grupo : d.grupo || 'Personal');
   chips('cEstado', d.estado || 'Por cobrar');
   chips('cSub', SUBS.includes(d.subgrupo) ? d.subgrupo : editando ? '' : ultimoSub());
   chips('cCuenta', d.cuenta || 'Efectivo');
@@ -218,6 +218,7 @@ async function guardarHoja(revisar) {
   if (!d.valor && !porLeer) return toast('Escribe el valor');
   if (porLeer) revisar = true;
   if (d.tipo === 'Traslado' && d.cuenta === d.cuentaDestino) return toast('El traslado debe ser entre cuentas distintas');
+  if (d.tipo !== 'Traslado' && !d.grupo) return toast('Elige el grupo: Personal, Casa o Ismocol');
   if (d.tipo === 'Gasto' && d.grupo === 'Ismocol' && !d.subgrupo) return toast('Elige Caja menor u Operacional');
   if (d.subgrupo && d.tipo === 'Gasto') try { localStorage.setItem('ultimoSub', d.subgrupo); } catch (e) {}
   // Duplicados: mismo valor y fecha (otro movimiento)
@@ -595,14 +596,18 @@ $('btnReiniciarSi').onclick = async () => {
 const filaMov = m => {
   const signo = m.tipo === 'Ingreso' ? '+' : m.tipo === 'Gasto' ? '−' : '';
   const color = m.tipo === 'Ingreso' ? 'verde' : m.tipo === 'Traslado' ? 'mut' : '';
-  const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : m.grupo + (m.grupo === 'Ismocol' && m.subgrupo ? ' ' + m.subgrupo.toLowerCase() : '') + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
+  const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : (m.grupo || '<span class="naranja">Sin clasificar</span>') + (m.grupo === 'Ismocol' && m.subgrupo ? ' ' + m.subgrupo.toLowerCase() : '') + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
   return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.porLeer ? '⏳ ' : m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.tipo) +
-    '</div><div class="mut">' + m.fecha.slice(8) + '/' + m.fecha.slice(5, 7) + ' · ' + det + (m.sincronizado ? '' : ' · ⏳') + '</div></div><b class="' + color + '">' + signo + money(m.valor).replace('−', '') + '</b></div>';
+    '</div><div class="mut">' + m.fecha.slice(8) + '/' + m.fecha.slice(5, 7) + ' · ' + det + (m.sincronizado ? '' : ' · ⏳') + '</div></div><div class="movDer"><b class="' + color + '">' + signo + money(m.valor).replace('−', '') + '</b>' + botonEditar(m.id) + '</div></div>';
 };
-document.addEventListener('click', e => {
-  const f = e.target.closest('.mov[data-id]'); if (!f || e.target.closest('input')) return;
-  const m = MOVS.find(x => x.id === f.dataset.id); if (m) abrirHoja(m);
-});
+const botonEditar = id => '<button class="editar" data-editar="' + id + '" aria-label="Editar">✏️</button>';
+// Abrir edición: con el botón ✏️ o tocando la fila (en todas las listas).
+function manejarEditar(e) {
+  if (e.target.closest('input, label.check, [data-pagar], [data-crear], [data-borrarp]')) return;
+  const f = e.target.closest('[data-editar], .mov[data-id]'); if (!f) return;
+  const m = MOVS.find(x => x.id === (f.dataset.editar || f.dataset.id)); if (m) { e.stopPropagation(); abrirHoja(m); }
+}
+document.body.addEventListener('click', manejarEditar);
 
 function pintarInicio() {
   const s = saldos(), mes = delMes(mesVista);
@@ -672,7 +677,7 @@ function pintarIsmocol() {
   const pagMes = MOVS.filter(m => esGastoIsmocol(m) && (!sub || m.subgrupo === sub) && m.estado === 'Pagado' && (m.fechaPago || m.fecha).startsWith(mesVista));
   $('iPag').textContent = money(pagMes.reduce((t, m) => t + m.valor, 0));
   $('listaPorCobrar').innerHTML = pc.length ? pc.map(m => '<div class="mov"><label class="check" style="margin:0;flex:1;min-width:0"><input type="checkbox" data-sel="' + m.id + '"' +
-    (seleccion.has(m.id) ? ' checked' : '') + '><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + esc(m.concepto || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + '</div></div></label><b>' + money(m.valor) + '</b></div>').join('')
+    (seleccion.has(m.id) ? ' checked' : '') + '><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + esc(m.concepto || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + (m.centroCosto ? ' · CC ' + esc(m.centroCosto) : '') + '</div></div></label><div class="movDer"><b>' + money(m.valor) + '</b>' + botonEditar(m.id) + '</div></div>').join('')
     : '<p class="mut">Nada pendiente por cobrar' + (sub ? ' en ' + sub.toLowerCase() : '') + '.</p>';
   const tSel = pc.filter(m => seleccion.has(m.id)).reduce((t, m) => t + m.valor, 0);
   $('iSelTxt').textContent = seleccion.size ? '· ' + seleccion.size + ' seleccionados (' + money(tSel) + ')' : '';

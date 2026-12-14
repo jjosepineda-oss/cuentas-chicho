@@ -100,7 +100,7 @@ function pintarConciliacion() {
   let h = '<b>' + (c.sub || 'Todos') + '</b>';
   c.pares.forEach(p => {
     h += '<div class="mov"><div class="izq"><div>' + (p.difs.length ? '⚠️ ' : '✅ ') + esc(p.m.concepto || p.r.comercio) + '</div><div class="mut">' + p.m.fecha + ' · ' + ref(p.r) +
-      (p.difs.length ? '<br><span class="naranja">' + p.difs.map(esc).join('<br>') + '</span>' : '') + '</div></div><b>' + money(p.m.valor) + '</b></div>';
+      (p.difs.length ? '<br><span class="naranja">' + p.difs.map(esc).join('<br>') + '</span>' : '') + '</div></div><div class="movDer"><b>' + money(p.m.valor) + '</b>' + botonEditar(p.m.id) + '</div></div>';
   });
   c.sobrantes.forEach(r => {
     h += '<div class="mov"><div class="izq"><div>➕ Recibo sin gasto registrado: ' + esc(r.comercio || 'sin nombre') + '</div><div class="mut">' + (r.fecha || 'sin fecha') + ' · ' + ref(r) +
@@ -108,7 +108,7 @@ function pintarConciliacion() {
       '</div><button class="mini" data-crear="' + r.id + '">Crear gasto</button></div><b>' + money(r.valor) + '</b></div>';
   });
   c.faltantes.forEach(m => {
-    h += '<div class="mov"><div class="izq"><div>❌ Gasto sin recibo en el PDF: ' + esc(m.concepto || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + '</div></div><b>' + money(m.valor) + '</b></div>';
+    h += '<div class="mov"><div class="izq"><div>❌ Gasto sin recibo en el PDF: ' + esc(m.concepto || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + '</div></div><div class="movDer"><b>' + money(m.valor) + '</b>' + botonEditar(m.id) + '</div></div>';
   });
   $('cLista').innerHTML = h;
   $('btnAdjuntarSoportes').classList.toggle('oculto', !c.pares.length);

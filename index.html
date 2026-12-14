@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=1.3.0">
+<link rel="stylesheet" href="estilos.css?v=1.4.0">
 </head>
 <body>
 
@@ -52,6 +52,7 @@
   <div class="fila">
     <button class="sec" id="btnPegar">📋 Pegar del Atajo</button>
   </div>
+  <button class="sec" id="btnImportar">🏦 Importar del banco / Apple Pay</button>
   <div class="fila">
     <button class="sec" id="btnDigitar">✍️ Digitar</button>
     <button class="sec" id="btnTraslado">🔁 Traslado</button>
@@ -240,6 +241,28 @@
   </div>
 </div>
 
+<!-- Hoja de importación de movimientos (pantallazos del banco / Apple Pay) -->
+<div class="hoja oculto" id="hojaImp">
+  <div class="hojaCaja">
+    <div class="hojaTop"><b>Importar movimientos</b><button class="icono" id="btnCerrarImp" aria-label="Cerrar">✕</button></div>
+    <p class="mut">Pantallazos de los movimientos de Bancolombia o de Apple Pay (Wallet). La app saca cada movimiento, marca los que ya tienes y agrega los que faltan. Después los clasificas en "Por revisar".</p>
+    <label>¿De qué cuenta son estos movimientos?</label>
+    <div class="chips" id="iCuenta"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
+    <div class="fila">
+      <button id="btnImpFotos">🖼️ Elegir pantallazos</button>
+      <button class="sec" id="btnImpPegar">📋 Pegar del Atajo</button>
+    </div>
+    <input type="file" id="fileImp" accept="image/*" multiple class="oculto">
+    <details><summary class="mut">Pegar o corregir el texto a mano</summary>
+      <textarea id="impTexto" placeholder="Mantén presionado y elige Pegar"></textarea>
+      <button class="sec" id="btnImpLeer">Leer este texto</button>
+    </details>
+    <p class="aviso oculto" id="impEstado"></p>
+    <div id="impLista"></div>
+    <button class="ok oculto" id="btnImpGuardar">Agregar los movimientos marcados</button>
+  </div>
+</div>
+
 <!-- Hoja de pago fijo -->
 <div class="hoja oculto" id="hojaRec">
   <div class="hojaCaja">
@@ -268,9 +291,10 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=1.3.0"></script>
+<script src="lector.js?v=1.4.0"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="app.js?v=1.3.0"></script>
-<script src="legalizar.js?v=1.3.0"></script>
+<script src="app.js?v=1.4.0"></script>
+<script src="legalizar.js?v=1.4.0"></script>
+<script src="importar.js?v=1.4.0"></script>
 </body>
 </html>

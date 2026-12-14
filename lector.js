@@ -108,7 +108,83 @@
     };
   }
 
+  // ---------- Listas de movimientos (pantallazos de Bancolombia, Apple Pay / Wallet, Nequi) ----------
+  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const sinTilde = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function isoDe(d) { return d.getFullYear() + '-' + dosDig(d.getMonth() + 1) + '-' + dosDig(d.getDate()); }
+  // Fecha que aparece en una línea: absoluta o relativa (Hoy, Ayer, Hace 3 horas, martes).
+  function fechaEnLinea(l, ref) {
+    const t = sinTilde(l);
+    if (/\bhoy\b|hace\s+\d+\s*(min|minutos?|horas?|h\b|segundos?)|ahora|justo ahora/.test(t)) return isoDe(ref);
+    if (/\bayer\b/.test(t)) { const d = new Date(ref); d.setDate(d.getDate() - 1); return isoDe(d); }
+    const abs = leerFecha(l);
+    if (abs) return abs;
+    // "12 dic" sin año → año de referencia (o el anterior si quedaría en el futuro)
+    let m = t.match(/\b(\d{1,2})\s*(?:de\s*)?(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*\.?(?!\s*(?:de\s*)?\d{2,4})/);
+    if (m) {
+      let a = ref.getFullYear(); const mm = MESES[m[2]];
+      if (new Date(a, mm - 1, +m[1]) > ref) a--;
+      return fechaValida(a, mm, +m[1]);
+    }
+    m = t.match(/\b(\d{1,2})\/(\d{1,2})\b(?!\/)/); // 12/12 sin año
+    if (m && +m[2] <= 12) { let a = ref.getFullYear(); if (new Date(a, +m[2] - 1, +m[1]) > ref) a--; return fechaValida(a, +m[2], +m[1]); }
+    for (let i = 0; i < 7; i++) {
+      if (new RegExp('^\\s*' + sinTilde(DIAS[i]) + '\\b').test(t)) {
+        const d = new Date(ref); let back = (d.getDay() - i + 7) % 7; if (back === 0) back = 7; d.setDate(d.getDate() - back); return isoDe(d);
+      }
+    }
+    return null;
+  }
+  const RE_MONTO_MOV = /([+\-−–]\s?)?\$\s?\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{2})?(?!\d)|([+\-−–]\s?)\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?(?!\d)/g;
+  const RUIDO_MOV = /saldo|disponible|total|cupo|l[ií]mite|pagos? m[ií]nimo|movimientos|transacciones|ver m[aá]s|buscar|filtrar|ingresos|egresos|resumen|cuenta de ahorros|tarjeta|\*{2,}\d{3,4}|^\s*\d{1,2}:\d{2}\s*$/i;
+  const INGRESO_MOV = /abono|recib|te (envi|lleg)|consignaci|reembolso|devoluci|pago de n[oó]mina|n[oó]mina|intereses|transferencia de|desde /i;
+
+  function leerMovimientos(texto, refHoy) {
+    const ref = refHoy ? new Date(refHoy + 'T12:00:00') : new Date();
+    const lineas = String(texto || '').replace(/\r/g, '').split('\n').map(x => x.trim()).filter(Boolean);
+    const salida = []; let fechaGrupo = null; const usadas = new Set();
+    // Formato: fecha como encabezado del grupo (Bancolombia, Nequi) o debajo de cada movimiento (Wallet).
+    const esSoloFecha = c => !!fechaEnLinea(c, ref) && c.replace(/[^a-záéíóúñ]/gi, '').length <= 22 && !(c.match(RE_MONTO_MOV) || []).length;
+    const esMov = c => (c.match(RE_MONTO_MOV) || []).length > 0 && !(RUIDO_MOV.test(c) && !/compra|pago|retiro|transferencia|abono/i.test(c));
+    const primeraFecha = lineas.findIndex(esSoloFecha), primerMov = lineas.findIndex(esMov);
+    const fechaDebajo = primeraFecha >= 0 && primerMov >= 0 && primeraFecha > primerMov;
+    for (let i = 0; i < lineas.length; i++) {
+      const l = lineas[i];
+      if (usadas.has(i)) continue;
+      const montos = [...l.matchAll(RE_MONTO_MOV)];
+      if (!montos.length) {
+        // Encabezado de fecha (línea corta con fecha y sin monto)
+        const f = fechaEnLinea(l, ref);
+        if (f && l.replace(/[^a-záéíóúñ]/gi, '').length <= 14) fechaGrupo = f;
+        continue;
+      }
+      if (RUIDO_MOV.test(l) && !/compra|pago|retiro|transferencia|abono/i.test(l)) continue;
+      const tm = montos[montos.length - 1], bruto = tm[0], signo = (tm[1] || tm[2] || '').trim();
+      const valor = aPesos(bruto.replace(/[+\-−–]/g, ''));
+      if (!valor) continue;
+      // Descripción: texto de la misma línea o la línea anterior con letras que no sea fecha ni ruido.
+      let desc = l.replace(tm[0], '').replace(/\s+/g, ' ').trim();
+      if (!/[a-záéíóúñ]{3}/i.test(desc) || fechaEnLinea(desc, ref) && desc.replace(/[^a-z]/gi, '').length <= 14) {
+        desc = '';
+        for (let k = i - 1; k >= Math.max(0, i - 3); k--) {
+          const c = lineas[k];
+          if (usadas.has(k) || RE_MONTO_MOV.test(c)) { RE_MONTO_MOV.lastIndex = 0; break; }
+          RE_MONTO_MOV.lastIndex = 0;
+          if (/[a-záéíóúñ]{3}/i.test(c) && !RUIDO_MOV.test(c) && !(fechaEnLinea(c, ref) && c.replace(/[^a-z]/gi, '').length <= 14)) { desc = c; usadas.add(k); break; }
+        }
+      }
+      // Fecha: en la misma línea, en una línea vecina corta (Wallet pone "Ayer" debajo) o el encabezado vigente.
+      let fecha = fechaEnLinea(l.replace(tm[0], ''), ref);
+      if (!fecha && fechaDebajo && lineas[i + 1] && esSoloFecha(lineas[i + 1])) { fecha = fechaEnLinea(lineas[i + 1], ref); usadas.add(i + 1); }
+      const ingreso = /^[+]/.test(signo) || (!/^[\-−–]/.test(signo) && INGRESO_MOV.test(desc));
+      salida.push({ fecha: fecha || fechaGrupo || isoDe(ref), descripcion: desc.replace(/^[-–•·\s]+/, '').slice(0, 50) || 'Movimiento',
+        valor, tipo: ingreso ? 'Ingreso' : 'Gasto', fechaSegura: !!(fecha || fechaGrupo) });
+    }
+    return salida;
+  }
+
+  raiz.leerMovimientos = leerMovimientos;
   raiz.leerRecibo = leerRecibo;
   raiz.aPesos = aPesos;
-  if (typeof module !== 'undefined') module.exports = { leerRecibo, aPesos };
+  if (typeof module !== 'undefined') module.exports = { leerRecibo, aPesos, leerMovimientos };
 })(typeof window !== 'undefined' ? window : globalThis);
