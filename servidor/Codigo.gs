@@ -48,17 +48,26 @@ function doGet(e) { // No devuelve datos; solo aprueba la conexión de un teléf
 // 1) La app pide conectar → llega un correo al dueño de la cuenta con un enlace.
 // 2) El dueño toca el enlace → la solicitud queda aprobada.
 // 3) La app pregunta el estado y recibe la clave una sola vez. La solicitud vence en 15 minutos.
-function pedirVinculo() {
+function correoDueno() {
+  var e = '';
+  try { e = Session.getEffectiveUser().getEmail(); } catch (err) {}
+  if (!e) try { e = DriveApp.getFileById(PropertiesService.getScriptProperties().getProperty('HOJA_ID')).getOwner().getEmail(); } catch (err) {}
+  return e;
+}
+function pedirVinculo(prueba) {
+  try {
+  if (prueba) return { ok: true, correo: !!correoDueno(), cuota: MailApp.getRemainingDailyQuota() };
   var cache = CacheService.getScriptCache(), n = Number(cache.get('vinc-n') || 0);
   if (n >= 5) return { ok: false, error: 'Demasiadas solicitudes; intenta en una hora' };
   cache.put('vinc-n', String(n + 1), 3600);
   var id = Utilities.getUuid(), c = Utilities.getUuid().replace(/-/g, '');
   cache.put('vinc-' + id, JSON.stringify({ c: c, ok: false }), 900);
   var url = ScriptApp.getService().getUrl() + '?aprobar=' + id + '&c=' + c;
-  MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: 'Cuentas Chicho: conectar tu teléfono',
+  MailApp.sendEmail({ to: correoDueno(), subject: 'Cuentas Chicho: conectar tu teléfono',
     htmlBody: '<p>La app Cuentas Chicho pidió conectarse a tu hoja de Google.</p><p><a href="' + url + '" style="font-size:18px">✅ Sí, conectar mi teléfono</a></p>' +
       '<p>Si no fuiste tú, ignora este correo. El enlace vence en 15 minutos.</p>' });
   return { ok: true, id: id };
+  } catch (err) { return { ok: false, error: 'No se pudo enviar el correo: ' + String(err.message || err) }; }
 }
 function aprobarVinculo(id, c) {
   var cache = CacheService.getScriptCache(), v = JSON.parse(cache.get('vinc-' + id) || 'null');
@@ -80,7 +89,7 @@ function doPost(e) {
   var p = PropertiesService.getScriptProperties();
   var datos;
   try { datos = JSON.parse(e.postData.contents); } catch (err) { return responder({ ok: false, error: 'Petición inválida' }); }
-  if (datos.accion === 'vincular') return responder(pedirVinculo());
+  if (datos.accion === 'vincular') return responder(pedirVinculo(datos.prueba === true));
   if (datos.accion === 'estadoVinculo') return responder(estadoVinculo(String(datos.id || ''), p));
   var token = p.getProperty('TOKEN');
   if (!token || datos.token !== token) { Utilities.sleep(800); return responder({ ok: false, error: 'Clave incorrecta' }); }
