@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -606,8 +606,10 @@ $('fileRestaurar').onchange = async e => {
     let n = 0;
     for (const m of d.movs) { const actual = MOVS.find(x => x.id === m.id); if (!actual || (m.modificado || '') > (actual.modificado || '')) { await dbPut('movs', { ...m, sincronizado: false }); n++; } }
     for (const ft of d.fotos || []) await dbPut('fotos', { id: ft.id, blob: await a64Blob(ft.data) });
-    if (d.config) for (const k of ['saldos', 'plantillas', 'recurrentes']) if (d.config[k]) await setCfg(k, d.config[k]);
-    await cargar(); pintar(); toast('Copia restaurada: ' + n + ' movimientos'); sincronizar();
+    if (d.config) for (const k of ['saldos', 'plantillas', 'recurrentes']) if (d.config[k])
+      await setCfg(k, k === 'saldos' ? { ...CONF.saldos, ...d.config.saldos } : d.config[k]); // saldos: solo cambia las cuentas que trae el archivo
+    await cargar(); pintar(); toast('Cargados ' + n + ' movimientos'); sincronizar();
+    if (d.cuadrar) irCuadre(d.cuadrar);
   } catch (err) { toast('No se pudo restaurar: ' + err.message); }
 };
 
@@ -944,3 +946,33 @@ document.querySelector('.saldos3').onclick = e => {
   document.querySelector('#tabs button[data-v="' + c.dataset.ir + '"]').click();
 };
 $('avisoRevisar').onclick = () => document.querySelector('#tabs button[data-v="movs"]').click();
+
+// ---------------- Cuadrar con el banco ----------------
+const numDec = v => { const t = String(v || '').replace(/[^\d,.-]/g, ''); if (!t) return 0;
+  const c = t.lastIndexOf(','), p = t.lastIndexOf('.');
+  // "1.234.567,89" (coma decimal) o "1,234,567.89" (punto decimal) o "6117547"
+  if (c > p) return +t.replace(/\./g, '').replace(',', '.');
+  if (p > c && t.length - p - 1 === 2 && c >= 0) return +t.replace(/,/g, '');
+  return +(t.replace(/[.,](?=\d{3}(\D|$))/g, '').replace(',', '.')) || 0; };
+function infoCuadre() {
+  const c = chips('cCuadre'), app = saldos()[c], real = numDec($('cuadreReal').value), dif = Math.round(real - app);
+  $('cuadreInfo').textContent = 'En la app: ' + money(app) + ($('cuadreReal').value ? ' · diferencia: ' + (dif === 0 ? 'ninguna ✅' : (dif > 0 ? '+' : '−') + money(Math.abs(dif))) : '');
+  return { c, app, real, dif };
+}
+function irCuadre(cuenta) {
+  document.querySelector('#tabs button[data-v="ajustes"]').click();
+  chips('cCuadre', cuenta); $('cuadreReal').value = ''; infoCuadre();
+  setTimeout(() => { $('tituloCuadre').scrollIntoView({ block: 'start' }); $('cuadreReal').focus(); }, 100);
+}
+$('btnIrCuadre').onclick = () => irCuadre('Bancolombia');
+$('cCuadre').addEventListener('click', e => { const ch = e.target.closest('.chip'); if (ch) { chips('cCuadre', ch.dataset.v); infoCuadre(); } });
+$('cuadreReal').addEventListener('input', infoCuadre);
+$('btnCuadrar').onclick = async () => {
+  if (!$('cuadreReal').value.trim()) return toast('Escribe el saldo que muestra el banco');
+  const { c, dif } = infoCuadre();
+  if (!dif) return toast('✅ ' + c + ' ya está cuadrada');
+  const ahora = new Date().toISOString();
+  await dbPut('movs', { id: nuevoId(), tipo: dif > 0 ? 'Ingreso' : 'Gasto', valor: Math.abs(dif), concepto: 'Ajuste de cuadre con el banco', fecha: hoy(),
+    grupo: 'Personal', subgrupo: '', cuenta: c, cuentaDestino: '', estado: '', revisar: false, origen: 'cuadre', creado: ahora, modificado: ahora, sincronizado: false });
+  await cargar(); pintar(); infoCuadre(); toast('✅ ' + c + ' cuadrada con un ajuste de ' + money(Math.abs(dif))); sincronizar();
+};

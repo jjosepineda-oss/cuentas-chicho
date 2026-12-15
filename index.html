@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=2.0.0">
+<link rel="stylesheet" href="estilos.css?v=2.0.1">
 </head>
 <body>
 
@@ -73,6 +73,7 @@
   <details class="card mas">
     <summary>Más opciones</summary>
     <button class="sec" id="btnImportar">🏦 Importar del banco / Apple Pay</button>
+    <button class="sec" id="btnIrCuadre">⚖️ Cuadrar con el banco</button>
     <div class="fila">
       <button class="sec" id="btnTraslado">🔁 Traslado</button>
       <button class="sec" id="btnPegar">📋 Pegar del Atajo</button>
@@ -170,6 +171,15 @@
     <button class="ok" id="btnGuardarSaldos">Guardar saldos</button>
   </div>
 
+  <h2 id="tituloCuadre">⚖️ Cuadrar con el banco</h2>
+  <div class="card">
+    <p class="mut">Escribe lo que el banco dice hoy. Si no coincide con la app, se registra un ajuste por la diferencia (compras o cobros que no alcanzaste a registrar).</p>
+    <div class="chips" id="cCuadre"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
+    <label>Saldo real hoy</label><input id="cuadreReal" inputmode="decimal" placeholder="$0">
+    <p class="mut" id="cuadreInfo"></p>
+    <button class="ok" id="btnCuadrar">Cuadrar</button>
+  </div>
+
   <h2>Sincronización con tu hoja de Google</h2>
   <div class="card">
     <p class="mut">Copia privada en tu Google Drive. Sin esto, todo queda solo en este teléfono.</p>
@@ -183,7 +193,7 @@
   <h2>Copia de seguridad</h2>
   <div class="card">
     <button class="sec" id="btnRespaldo">💾 Crear copia (archivo)</button>
-    <button class="sec" id="btnRestaurar">📂 Restaurar copia</button>
+    <button class="sec" id="btnRestaurar">📂 Restaurar copia / cargar registros</button>
     <input type="file" id="fileRestaurar" accept=".json,application/json" class="oculto">
     <p class="mut" id="respaldoInfo"></p>
   </div>
@@ -367,13 +377,13 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=2.0.0"></script>
+<script src="lector.js?v=2.0.1"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="impuestos.js?v=2.0.0"></script>
-<script src="legalizacion.js?v=2.0.0"></script>
-<script src="app.js?v=2.0.0"></script>
-<script src="legalizar.js?v=2.0.0"></script>
-<script src="importar.js?v=2.0.0"></script>
-<script src="ismocol.js?v=2.0.0"></script>
+<script src="impuestos.js?v=2.0.1"></script>
+<script src="legalizacion.js?v=2.0.1"></script>
+<script src="app.js?v=2.0.1"></script>
+<script src="legalizar.js?v=2.0.1"></script>
+<script src="importar.js?v=2.0.1"></script>
+<script src="ismocol.js?v=2.0.1"></script>
 </body>
 </html>
