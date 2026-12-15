@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que abra sin internet. Los datos viven en IndexedDB, no aquí.
-const CACHE = 'cuentas-chicho-v16';
+const CACHE = 'cuentas-chicho-v17';
 const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'app.js', 'lector.js', 'xlsx.mini.min.js', 'legalizar.js', 'impuestos.js', 'legalizacion.js', 'ismocol.js', 'exceljs.min.js', 'importar.js', 'pdf.min.js', 'pdf.worker.min.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 

@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '2.1.2';
+const VERSION = '2.1.3';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -1025,7 +1025,9 @@ async function esperarVinculo(id, codigo) {
 }
 $('btnConectar').onclick = async () => {
   if (!navigator.onLine) return toast('Necesitas internet para conectar');
-  if (esperandoVinculo) return toast('Ya pediste la conexión: falta aprobar el código');
+  const pend = JSON.parse(localStorage.getItem('vinculo') || 'null');
+  if (esperandoVinculo && pend && pend.codigo) return toast('Código ' + pend.codigo + ': falta que lo aprueben');
+  esperandoVinculo = null; // solicitud vieja sin código: se pide una nueva
   try { const j = await servicioSinClave({ accion: 'vincular' }); toast('Código ' + j.codigo + ': pásaselo a Claude para aprobarlo'); esperarVinculo(j.id, j.codigo); }
   catch (e) { toast('No se pudo pedir la conexión: ' + e.message); }
 };
