@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '2.1.1';
+const VERSION = '2.1.2';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -1003,9 +1003,9 @@ async function servicioSinClave(cuerpo) {
   const r = await fetch(CONF.sync.url || URL_SERVICIO, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(cuerpo) });
   const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Respuesta inválida'); return j;
 }
-async function esperarVinculo(id) {
-  esperandoVinculo = id; localStorage.setItem('vinculo', JSON.stringify({ id, t: Date.now() }));
-  $('btnConectar').textContent = '📧 Revisa tu correo y toca "Sí, conectar mi teléfono"…';
+async function esperarVinculo(id, codigo) {
+  esperandoVinculo = id; localStorage.setItem('vinculo', JSON.stringify({ id, codigo, t: Date.now() }));
+  $('btnConectar').textContent = codigo ? '🔑 Código de conexión: ' + codigo + ' — esperando aprobación…' : 'Esperando aprobación…';
   const fin = Date.now() + 15 * 60 * 1000;
   while (esperandoVinculo === id && Date.now() < fin) {
     await new Promise(r => setTimeout(r, 4000));
@@ -1025,8 +1025,8 @@ async function esperarVinculo(id) {
 }
 $('btnConectar').onclick = async () => {
   if (!navigator.onLine) return toast('Necesitas internet para conectar');
-  if (esperandoVinculo) return toast('Ya te envié el correo: ábrelo y toca "Sí, conectar"');
-  try { const j = await servicioSinClave({ accion: 'vincular' }); toast('📧 Te envié un correo a tu cuenta de Google'); esperarVinculo(j.id); }
+  if (esperandoVinculo) return toast('Ya pediste la conexión: falta aprobar el código');
+  try { const j = await servicioSinClave({ accion: 'vincular' }); toast('Código ' + j.codigo + ': pásaselo a Claude para aprobarlo'); esperarVinculo(j.id, j.codigo); }
   catch (e) { toast('No se pudo pedir la conexión: ' + e.message); }
 };
-setTimeout(() => { try { const v = JSON.parse(localStorage.getItem('vinculo') || 'null'); if (v && Date.now() - v.t < 15 * 60 * 1000 && !(CONF.sync && CONF.sync.token && !CONF.claveMala)) esperarVinculo(v.id); } catch (e) {} }, 2500);
+setTimeout(() => { try { const v = JSON.parse(localStorage.getItem('vinculo') || 'null'); if (v && Date.now() - v.t < 15 * 60 * 1000 && !(CONF.sync && CONF.sync.token && !CONF.claveMala)) esperarVinculo(v.id, v.codigo); } catch (e) {} }, 2500);

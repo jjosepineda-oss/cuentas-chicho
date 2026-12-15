@@ -56,18 +56,32 @@ function correoDueno() {
 }
 function pedirVinculo(prueba) {
   try {
-  if (prueba) return { ok: true, correo: !!correoDueno(), cuota: MailApp.getRemainingDailyQuota() };
-  var cache = CacheService.getScriptCache(), n = Number(cache.get('vinc-n') || 0);
-  if (n >= 5) return { ok: false, error: 'Demasiadas solicitudes; intenta en una hora' };
-  cache.put('vinc-n', String(n + 1), 3600);
-  var id = Utilities.getUuid(), c = Utilities.getUuid().replace(/-/g, '');
+  if (prueba) return { ok: true, correo: !!correoDueno() };
+  var cache = CacheService.getScriptCache(), n = Number(cache.get('vinc-n2') || 0);
+  if (n >= 10) return { ok: false, error: 'Demasiadas solicitudes; intenta en una hora' };
+  cache.put('vinc-n2', String(n + 1), 3600);
+  var id = Utilities.getUuid(), c = Utilities.getUuid().replace(/-/g, ''), codigo = String(100000 + Math.floor(Math.random() * 900000));
   cache.put('vinc-' + id, JSON.stringify({ c: c, ok: false }), 900);
+  cache.put('cod-' + codigo, id, 900);
+  // El correo es opcional: si no hay permiso de enviar correos, se aprueba con el código desde el editor.
+  try { enviarCorreoVinculo(id, c); } catch (err) {}
+  return { ok: true, id: id, codigo: codigo };
+  } catch (err) { return { ok: false, error: String(err.message || err) }; }
+}
+function enviarCorreoVinculo(id, c) {
   var url = ScriptApp.getService().getUrl() + '?aprobar=' + id + '&c=' + c;
   MailApp.sendEmail({ to: correoDueno(), subject: 'Cuentas Chicho: conectar tu teléfono',
     htmlBody: '<p>La app Cuentas Chicho pidió conectarse a tu hoja de Google.</p><p><a href="' + url + '" style="font-size:18px">✅ Sí, conectar mi teléfono</a></p>' +
       '<p>Si no fuiste tú, ignora este correo. El enlace vence en 15 minutos.</p>' });
-  return { ok: true, id: id };
-  } catch (err) { return { ok: false, error: 'No se pudo enviar el correo: ' + String(err.message || err) }; }
+}
+// Aprobar desde el editor: escribe el código que muestra la app y ejecuta aprobarTelefono.
+var CODIGO_A_APROBAR = '';
+function aprobarTelefono() {
+  var cache = CacheService.getScriptCache(), id = cache.get('cod-' + CODIGO_A_APROBAR);
+  if (!id) { Logger.log('Código no encontrado o vencido: ' + CODIGO_A_APROBAR); return; }
+  var v = JSON.parse(cache.get('vinc-' + id) || 'null'); if (!v) { Logger.log('Solicitud vencida'); return; }
+  v.ok = true; cache.put('vinc-' + id, JSON.stringify(v), 900); cache.remove('cod-' + CODIGO_A_APROBAR);
+  Logger.log('Teléfono aprobado. La app se conecta sola en unos segundos.');
 }
 function aprobarVinculo(id, c) {
   var cache = CacheService.getScriptCache(), v = JSON.parse(cache.get('vinc-' + id) || 'null');
