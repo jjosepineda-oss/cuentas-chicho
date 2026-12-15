@@ -78,3 +78,17 @@ button.editar { width:auto; margin:0; padding:7px 10px; font-size:15px; backgrou
 select { width:100%; font:inherit; font-size:16px; color:var(--tx); background:#0e1830; border:1px solid var(--line); border-radius:10px; padding:11px; }
 #plaLista .mov { align-items:center; }
 #hoja { z-index:30; }
+/* ---- 2.0: inicio limpio ---- */
+.saldos3 { display:grid; grid-template-columns:1fr; gap:10px; margin-top:6px; }
+.saldo { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; cursor:pointer; }
+.saldo span { display:block; color:var(--mut); font-size:13px; } .saldo b { display:block; font-size:28px; margin:2px 0; } .saldo small { color:var(--mut); font-size:12px; }
+.saldo:first-child b { font-size:32px; }
+.dosBotones { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
+.dosBotones button { margin:0; padding:22px 10px; font-size:28px; border-radius:18px; display:flex; flex-direction:column; align-items:center; gap:4px; }
+.dosBotones button span { font-size:17px; }
+.bIngreso { background:var(--ok); color:#06231a; } .bGasto { background:var(--bad); color:#2a0808; }
+#avisoRevisar { margin-top:14px; color:var(--warn); }
+.opciones { display:grid; gap:10px; margin-top:8px; }
+.opciones button { margin:0; padding:18px; font-size:18px; text-align:left; background:var(--line); }
+.opciones button small { display:block; font-weight:400; font-size:12px; color:var(--mut); margin-top:2px; }
+details.mas summary { font-weight:600; cursor:pointer; } details.mas[open] summary { margin-bottom:6px; }

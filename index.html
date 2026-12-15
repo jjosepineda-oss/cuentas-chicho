@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=1.7.0">
+<link rel="stylesheet" href="estilos.css?v=2.0.0">
 </head>
 <body>
 
@@ -34,60 +34,60 @@
 
 <!-- ===== INICIO ===== -->
 <section class="vista" id="v-inicio">
-  <div class="card">
-    <span class="mut">Saldo total</span>
-    <b class="grande" id="kSaldo">$0</b>
-    <div class="cuentas" id="kCuentas"></div>
-    <p class="mut" id="kPropio"></p>
+  <div class="saldos3">
+    <div class="saldo" data-ir="movs"><span>Personal</span><b id="sPersonal">$0</b><small id="sPersonalDet"></small></div>
+    <div class="saldo" data-ir="ismocol" data-sub="Caja menor"><span>Caja menor</span><b id="sCaja">$0</b><small id="sCajaDet"></small></div>
+    <div class="saldo" data-ir="ismocol" data-sub="Operacional"><span>Operacional</span><b id="sOper">$0</b><small id="sOperDet"></small></div>
   </div>
-  <div class="card kpis">
-    <div class="kpi"><span>Gastos del mes</span><b id="kGastos">$0</b></div>
-    <div class="kpi"><span>Ingresos del mes</span><b id="kIngresos">$0</b></div>
-    <div class="kpi"><span>Ismocol por cobrar</span><b id="kIsmocol" class="naranja">$0</b></div>
-    <div class="kpi"><span>Balance del mes</span><b id="kBalance">$0</b></div>
+  <div class="dosBotones">
+    <button id="btnIngreso" class="bIngreso">➕<span>Ingreso</span></button>
+    <button id="btnDigitar" class="bGasto">➖<span>Gasto</span></button>
   </div>
-  <div class="card" id="barrasGrupo"></div>
-
-  <div class="fila">
-    <button id="btnFotoRecibo">📷 Tomar foto</button>
-    <button id="btnGaleria">🖼️ De la galería</button>
-  </div>
+  <button class="sec oculto" id="avisoRevisar"></button>
   <input type="file" id="fileCamara" accept="image/*" capture="environment" class="oculto">
   <input type="file" id="fileGaleria" accept="image/*" multiple class="oculto">
-  <div class="fila">
-    <button class="sec" id="btnPegar">📋 Pegar del Atajo</button>
-  </div>
-  <button class="sec" id="btnImportar">🏦 Importar del banco / Apple Pay</button>
-  <div class="fila">
-    <button class="sec" id="btnDigitar">➖ Gasto</button>
-    <button class="sec" id="btnIngreso">➕ Ingreso</button>
-    <button class="sec" id="btnTraslado">🔁 Traslado</button>
-  </div>
+</section>
 
+<!-- ===== PERSONAL ===== -->
+<section class="vista oculto" id="v-movs">
+  <div class="card">
+    <span class="mut">Lo que hay en cada cuenta (incluye la plata de Ismocol)</span>
+    <div class="cuentas" id="kCuentas"></div>
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><span>Ingresos del mes</span><b id="kIngresos" class="verde">$0</b></div>
+      <div class="kpi"><span>Gastos del mes</span><b id="kGastos">$0</b></div>
+      <div class="kpi"><span>Balance del mes</span><b id="kBalance">$0</b></div>
+      <div class="kpi"><span>Movimientos</span><b id="kNum">0</b></div>
+    </div>
+  </div>
   <div id="bloqueRevisar" class="oculto">
     <h2>Por revisar <span class="contador" id="nRevisar">0</span></h2>
     <div class="card" id="listaRevisar"></div>
   </div>
-
-  <h2>Rápidos</h2>
-  <div class="chips scroll" id="plantillas"></div>
-  <p class="mut" id="sinPlantillas">Al guardar un gasto, marca "Guardar como rápido" para tenerlo aquí.</p>
-
-  <h2>Pagos fijos del mes</h2>
-  <div class="card" id="listaRecurrentes"></div>
-  <button class="sec" id="btnNuevoRec">+ Agregar pago fijo</button>
-</section>
-
-<!-- ===== MOVIMIENTOS ===== -->
-<section class="vista oculto" id="v-movs">
+  <h2>Registros del mes</h2>
   <div class="chips" id="filtroGrupo">
-    <div class="chip on" data-v="">Todos</div><div class="chip" data-v="Personal">Personal</div>
-    <div class="chip" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div>
+    <div class="chip on" data-v="">Todos</div><div class="chip" data-v="Gasto">Gastos</div><div class="chip" data-v="Ingreso">Ingresos</div><div class="chip" data-v="Traslado">Traslados</div>
   </div>
-  <input id="buscar" placeholder="Buscar concepto…" style="margin-top:8px">
+  <input id="buscar" placeholder="Buscar concepto o proveedor…" style="margin-top:8px">
   <div class="card" id="listaMovs" style="margin-top:10px"></div>
-  <button class="sec" id="btnExcelMes">⬇️ Exportar este mes a Excel</button>
-  <button class="sec" id="btnExcelRenta">🧾 Excel del año para renta</button>
+  <details class="card mas">
+    <summary>Más opciones</summary>
+    <button class="sec" id="btnImportar">🏦 Importar del banco / Apple Pay</button>
+    <div class="fila">
+      <button class="sec" id="btnTraslado">🔁 Traslado</button>
+      <button class="sec" id="btnPegar">📋 Pegar del Atajo</button>
+    </div>
+    <h2>Rápidos</h2>
+    <div class="chips scroll" id="plantillas"></div>
+    <p class="mut" id="sinPlantillas">Al guardar un gasto, marca "Guardar como rápido" para tenerlo aquí.</p>
+    <h2>Pagos fijos del mes</h2>
+    <div id="listaRecurrentes"></div>
+    <button class="sec" id="btnNuevoRec">+ Agregar pago fijo</button>
+    <div class="fila">
+      <button class="sec" id="btnExcelMes">⬇️ Excel del mes</button>
+      <button class="sec" id="btnExcelRenta">🧾 Excel renta</button>
+    </div>
+  </details>
 </section>
 
 <!-- ===== ISMOCOL ===== -->
@@ -98,13 +98,15 @@
   <div class="card" style="margin-top:10px">
     <b id="fTitulo">Fondo</b>
     <table class="tabla" id="fondoTabla"></table>
+    <div class="kpis">
+      <div class="kpi"><span>Por cobrar / legalizar</span><b id="iPor" class="naranja">$0</b></div>
+      <div class="kpi"><span>Pagado (este mes)</span><b id="iPag" class="verde">$0</b></div>
+    </div>
     <p class="mut" id="fondoNota"></p>
-    <button id="btnAnticipo">💵 Registrar anticipo / fondo</button>
-    <details><summary>Anticipos y reembolsos recibidos</summary><div id="listaAnticipos"></div></details>
   </div>
-  <div class="card kpis">
-    <div class="kpi"><span>Por cobrar</span><b id="iPor" class="naranja">$0</b></div>
-    <div class="kpi"><span>Pagado (este mes)</span><b id="iPag" class="verde">$0</b></div>
+  <div class="fila">
+    <button id="btnPlanilla">📄 Planilla Excel</button>
+    <button class="sec" id="btnAnticipo">💵 Anticipo</button>
   </div>
   <div class="card oculto" id="avisoSinClasificar">
     <b class="naranja">Gastos de Ismocol sin clasificar</b>
@@ -122,31 +124,40 @@
     <p class="mut" id="notaPago"></p>
     <button class="ok" id="btnConfirmarPagado">Confirmar</button>
   </div>
-  <h2>Legalizar con PDF</h2>
-  <div class="card">
-    <p class="mut">Sube el PDF (o varios) con los recibos. La app los lee, los compara con lo que tienes por legalizar en el subgrupo elegido arriba y te muestra qué coincide, qué difiere y qué falta.</p>
-    <button id="btnCargarPdf">📄 Cargar PDF de recibos</button>
+  <h2>Registros del mes</h2>
+  <div class="card" id="listaIsmocol"></div>
+  <details class="card mas">
+    <summary>Más opciones</summary>
+    <p class="mut">Legalizar con PDF: sube el PDF con los recibos; la app los lee y los compara con lo que tienes por legalizar en el fondo elegido arriba.</p>
+    <button class="sec" id="btnCargarPdf">📄 Cargar PDF de recibos</button>
     <input type="file" id="filePdf" accept="application/pdf,.pdf" multiple class="oculto">
     <p class="aviso oculto" id="pdfEstado"></p>
-  </div>
-  <div id="conciliacion" class="oculto">
-    <div class="card kpis">
-      <div class="kpi"><span>Total recibos (PDF)</span><b id="cTotRec">$0</b></div>
-      <div class="kpi"><span>Total registrado</span><b id="cTotReg">$0</b></div>
-      <div class="kpi"><span>Diferencia</span><b id="cDif">$0</b></div>
-      <div class="kpi"><span>Coinciden</span><b id="cCoinc">0</b></div>
+    <div id="conciliacion" class="oculto">
+      <div class="kpis">
+        <div class="kpi"><span>Total recibos (PDF)</span><b id="cTotRec">$0</b></div>
+        <div class="kpi"><span>Total registrado</span><b id="cTotReg">$0</b></div>
+        <div class="kpi"><span>Diferencia</span><b id="cDif">$0</b></div>
+        <div class="kpi"><span>Coinciden</span><b id="cCoinc">0</b></div>
+      </div>
+      <div id="cLista"></div>
+      <button class="ok" id="btnAdjuntarSoportes">📎 Adjuntar los recibos a sus gastos</button>
     </div>
-    <div class="card" id="cLista"></div>
-    <button class="ok" id="btnAdjuntarSoportes">📎 Adjuntar los recibos a sus gastos</button>
-  </div>
-  <div class="fila">
-    <button class="sec" id="btnReporte">🧾 Reporte con soportes</button>
-    <button class="sec" id="btnExcelIsmocol">⬇️ Excel</button>
-    <button id="btnPlanilla">📄 Planilla de legalización (Excel)</button>
-  </div>
-  <h2>Pagados recientes</h2>
-  <div class="card" id="listaPagados"></div>
+    <div class="fila">
+      <button class="sec" id="btnReporte">🧾 Reporte con soportes</button>
+      <button class="sec" id="btnExcelIsmocol">⬇️ Excel</button>
+    </div>
+  </details>
 </section>
+
+<!-- Asistente: ingreso o gasto -->
+<div class="hoja oculto" id="hojaFlujo">
+  <div class="hojaCaja">
+    <div class="hojaTop"><b id="flujoTitulo">Nuevo gasto</b><button class="icono" id="btnCerrarFlujo" aria-label="Cerrar">✕</button></div>
+    <p class="mut" id="flujoRuta"></p>
+    <div class="opciones" id="flujoOpciones"></div>
+    <button class="sec oculto" id="btnFlujoAtras">‹ Atrás</button>
+  </div>
+</div>
 
 <!-- ===== AJUSTES ===== -->
 <section class="vista oculto" id="v-ajustes">
@@ -202,7 +213,7 @@
 <!-- Barra inferior -->
 <nav id="tabs">
   <button data-v="inicio" class="on">🏠<span>Inicio</span></button>
-  <button data-v="movs">📒<span>Movimientos</span></button>
+  <button data-v="movs">👤<span>Personal</span></button>
   <button data-v="ismocol">🛢️<span>Ismocol</span></button>
   <button data-v="ajustes">⚙️<span>Ajustes</span></button>
 </nav>
@@ -356,13 +367,13 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=1.7.0"></script>
+<script src="lector.js?v=2.0.0"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="impuestos.js?v=1.7.0"></script>
-<script src="legalizacion.js?v=1.7.0"></script>
-<script src="app.js?v=1.7.0"></script>
-<script src="legalizar.js?v=1.7.0"></script>
-<script src="importar.js?v=1.7.0"></script>
-<script src="ismocol.js?v=1.7.0"></script>
+<script src="impuestos.js?v=2.0.0"></script>
+<script src="legalizacion.js?v=2.0.0"></script>
+<script src="app.js?v=2.0.0"></script>
+<script src="legalizar.js?v=2.0.0"></script>
+<script src="importar.js?v=2.0.0"></script>
+<script src="ismocol.js?v=2.0.0"></script>
 </body>
 </html>
