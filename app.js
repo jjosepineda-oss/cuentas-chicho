@@ -1,7 +1,7 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
@@ -73,13 +73,27 @@ function saldos() {
   CUENTAS.forEach(c => s[c] = Number(s[c]) || 0);
   MOVS.forEach(m => {
     if (m.tipo === 'Ingreso') s[m.cuenta] += m.valor;
-    else if (m.tipo === 'Gasto') s[m.cuenta] -= m.valor;
+    else if (m.tipo === 'Gasto') s[m.cuenta] -= netoMov(m);
     else if (m.tipo === 'Traslado') { s[m.cuenta] -= m.valor; s[m.cuentaDestino] += m.valor; }
   });
   return s;
 }
 const delMes = mes => MOVS.filter(m => m.fecha && m.fecha.startsWith(mes));
 const esGastoIsmocol = m => m.tipo === 'Gasto' && m.grupo === 'Ismocol';
+// Lo que realmente salió de la cuenta: en gastos de Ismocol con retenciones se paga el neto (la retención se descuenta al proveedor).
+const netoMov = m => (esGastoIsmocol(m) && m.trib && window.Trib) ? Trib.calcularMov(m).neto : m.valor;
+// (se reconoce también por su estado, así sobrevive a la sincronización sin columna nueva)
+const esAnticipo = m => m.tipo === 'Ingreso' && m.grupo === 'Ismocol' && (m.anticipo || m.estado === 'Por legalizar' || m.estado === 'Legalizado');
+// Fondo de un subgrupo de Ismocol: todo lo que Ismocol te dio (anticipos + reembolsos) menos lo gastado.
+function fondo(sub) {
+  const de = m => m.grupo === 'Ismocol' && (!sub || m.subgrupo === sub);
+  const ant = MOVS.filter(m => de(m) && esAnticipo(m)), reem = MOVS.filter(m => de(m) && m.tipo === 'Ingreso' && !esAnticipo(m));
+  const gas = MOVS.filter(m => de(m) && m.tipo === 'Gasto');
+  const suma = l => l.reduce((t, m) => t + netoMov(m), 0);
+  const antPend = ant.filter(m => m.estado !== 'Legalizado');
+  return { anticipos: suma(ant), reembolsos: suma(reem), gastado: suma(gas), saldo: suma(ant) + suma(reem) - suma(gas),
+    porLegalizar: suma(gas.filter(m => m.estado === 'Por cobrar')), anticiposPend: suma(antPend), antPend, lista: ant.concat(reem) };
+}
 const porCobrar = sub => MOVS.filter(m => esGastoIsmocol(m) && m.estado === 'Por cobrar' && (!sub || m.subgrupo === sub));
 const sinClasificar = () => MOVS.filter(m => esGastoIsmocol(m) && !SUBS.includes(m.subgrupo));
 const ordenar = l => l.sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.creado || '').localeCompare(a.creado || ''));
@@ -103,7 +117,7 @@ function chips(id, valor) {
   if (valor !== undefined) [...c.children].forEach(x => x.classList.toggle('on', x.dataset.v === valor));
   const on = c.querySelector('.on'); return on ? on.dataset.v : '';
 }
-['cTipo', 'cGrupo', 'cSub', 'cEstado', 'cCuenta', 'cDestino', 'rGrupo', 'rSub', 'rCuenta', 'cCuentaPago', 'filtroGrupo', 'filtroSub'].forEach(id => $(id).addEventListener('click', e => {
+['cTipo', 'cGrupo', 'cSub', 'cIngIsm', 'cEstado', 'cCuenta', 'cDestino', 'rGrupo', 'rSub', 'rCuenta', 'cCuentaPago', 'filtroGrupo', 'filtroSub'].forEach(id => $(id).addEventListener('click', e => {
   const ch = e.target.closest('.chip'); if (!ch) return; chips(id, ch.dataset.v);
   if (id === 'filtroGrupo') pintarMovs();
   else if (id === 'filtroSub') { seleccion.clear(); pintarIsmocol(); }
@@ -126,6 +140,9 @@ function ajustarHoja() {
   $('bloqueBenef').classList.toggle('oculto', tipo === 'Traslado');
   $('lblCuenta').textContent = tipo === 'Traslado' ? 'Desde la cuenta' : tipo === 'Ingreso' ? 'Entró a la cuenta' : 'Pagado con';
   $('bloqueIsmocol').classList.toggle('oculto', !(tipo === 'Gasto' && chips('cGrupo') === 'Ismocol'));
+  $('bloqueSub').classList.toggle('oculto', !(tipo !== 'Traslado' && chips('cGrupo') === 'Ismocol'));
+  $('bloqueIngIsm').classList.toggle('oculto', tipo !== 'Ingreso');
+  $('lblLegalizado').classList.toggle('oculto', chips('cIngIsm') !== 'Anticipo');
   if (window.Trib) Trib.recalcular();
   $('lblPlantilla').classList.toggle('oculto', !!editando || tipo === 'Traslado');
 }
@@ -137,7 +154,9 @@ async function abrirHoja(d = {}) {
   $('fConcepto').value = d.concepto || '';
   $('fFecha').value = d.fecha || hoy();
   chips('cGrupo', d.grupo !== undefined && d.id ? d.grupo : d.grupo || 'Personal');
-  chips('cEstado', d.estado || 'Por cobrar');
+  chips('cEstado', d.estado && d.tipo !== 'Ingreso' ? d.estado : 'Por cobrar');
+  chips('cIngIsm', d.tipo === 'Ingreso' && d.id && !esAnticipo(d) ? 'Reembolso' : 'Anticipo');
+  $('chkLegalizado').checked = d.estado === 'Legalizado';
   chips('cSub', SUBS.includes(d.subgrupo) ? d.subgrupo : editando ? '' : ultimoSub());
   chips('cCuenta', d.cuenta || 'Efectivo');
   chips('cDestino', d.cuentaDestino || (d.cuenta === 'Bancolombia' ? 'Efectivo' : 'Bancolombia'));
@@ -166,6 +185,9 @@ function cerrarHoja() { $('hoja').classList.add('oculto'); editando = null; }
 $('btnCerrar').onclick = cerrarHoja;
 $('hoja').onclick = e => { if (e.target.id === 'hoja') cerrarHoja(); };
 $('btnDigitar').onclick = () => abrirHoja();
+$('btnIngreso').onclick = () => abrirHoja({ tipo: 'Ingreso', cuenta: 'Bancolombia' });
+$('btnAnticipo').onclick = () => abrirHoja({ tipo: 'Ingreso', grupo: 'Ismocol', subgrupo: chips('filtroSub') || 'Operacional', anticipo: true,
+  concepto: 'Anticipo ' + (chips('filtroSub') || 'Operacional').toLowerCase(), cuenta: (chips('filtroSub') || 'Operacional') === 'Caja menor' ? 'Efectivo' : 'Bancolombia' });
 $('btnTraslado').onclick = () => abrirHoja({ tipo: 'Traslado', cuenta: 'Bancolombia', cuentaDestino: 'Efectivo', concepto: 'Retiro' });
 
 function mostrarFoto(blob) {
@@ -210,8 +232,10 @@ function leerHoja() {
     tipo, valor: num($('fValor').value), concepto: $('fConcepto').value.trim(), fecha: $('fFecha').value || hoy(),
     grupo: tipo === 'Traslado' ? '' : chips('cGrupo'), cuenta: chips('cCuenta'),
     cuentaDestino: tipo === 'Traslado' ? chips('cDestino') : '',
-    estado: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cEstado') : '',
-    subgrupo: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cSub') : (editando && editando.tipo === 'Ingreso' ? editando.subgrupo || '' : ''),
+    estado: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? chips('cEstado')
+      : tipo === 'Ingreso' && chips('cGrupo') === 'Ismocol' && chips('cIngIsm') === 'Anticipo' ? ($('chkLegalizado').checked ? 'Legalizado' : 'Por legalizar') : '',
+    subgrupo: tipo !== 'Traslado' && chips('cGrupo') === 'Ismocol' ? chips('cSub') : '',
+    anticipo: tipo === 'Ingreso' && chips('cGrupo') === 'Ismocol' && chips('cIngIsm') === 'Anticipo',
     textoRecibo: $('fTexto').value,
     nit: tipo === 'Traslado' ? '' : $('fNit').value.trim(), numFactura: tipo === 'Traslado' ? '' : $('fFactura').value.trim().toUpperCase(),
     centroCosto: tipo === 'Gasto' && chips('cGrupo') === 'Ismocol' ? $('fCentro').value.trim().toUpperCase() : '',
@@ -228,7 +252,7 @@ async function guardarHoja(revisar) {
   if (porLeer) revisar = true;
   if (d.tipo === 'Traslado' && d.cuenta === d.cuentaDestino) return toast('El traslado debe ser entre cuentas distintas');
   if (d.tipo !== 'Traslado' && !d.grupo) return toast('Elige el grupo: Personal, Casa o Ismocol');
-  if (d.tipo === 'Gasto' && d.grupo === 'Ismocol' && !d.subgrupo) return toast('Elige Caja menor u Operacional');
+  if (d.grupo === 'Ismocol' && d.tipo !== 'Traslado' && !d.subgrupo) return toast('Elige Caja menor u Operacional');
   if (d.tipo === 'Gasto' && d.grupo === 'Ismocol' && !d.centroCosto && !revisar) { $('fCentro').focus(); return toast('Escribe o elige el centro de costo'); }
   if (window.Trib && d.trib) Trib.recordarProveedor(d.nit, d.trib);
   if (d.subgrupo && d.tipo === 'Gasto') try { localStorage.setItem('ultimoSub', d.subgrupo); } catch (e) {}
@@ -274,7 +298,7 @@ $('btnEliminar').onclick = async () => {
 // ---------------- Pegar del Atajo ----------------
 function desdeTexto(texto) {
   const r = leerRecibo(texto);
-  abrirHoja({ valor: r.valor, concepto: r.comercio, fecha: r.fecha || hoy(), cuenta: r.cuenta || 'Efectivo', nit: r.nit, numFactura: r.factura,
+  abrirHoja({ valor: r.valor, beneficiario: r.comercio, concepto: r.transferencia ? 'Transferencia' : '', fecha: r.fecha || hoy(), cuenta: r.cuenta || 'Efectivo', nit: r.nit, numFactura: r.factura,
     tipo: r.ingreso ? 'Ingreso' : 'Gasto', textoRecibo: texto, _lectura: r });
   toast(r.valor ? 'Leí ' + money(r.valor) + ' — revisa y guarda' : 'No encontré el valor: escríbelo');
 }
@@ -292,6 +316,7 @@ $('btnReleer').onclick = () => {
   const r = leerRecibo($('fTexto').value);
   if (r.valor) $('fValor').value = r.valor.toLocaleString('es-CO');
   if (r.comercio && !$('fBenef').value) $('fBenef').value = r.comercio;
+  if (r.transferencia && !$('fConcepto').value.trim()) $('fConcepto').value = 'Transferencia';
   if (r.iva && !num($('fIvaV').value)) $('fIvaV').value = r.iva.toLocaleString('es-CO');
   if (r.fecha) $('fFecha').value = r.fecha;
   if (r.cuenta) chips('cCuenta', r.cuenta);
@@ -357,6 +382,7 @@ function llenarVacios(r, texto) {
   // Solo completa lo que el usuario no ha escrito.
   if (r.valor && !num($('fValor').value)) $('fValor').value = r.valor.toLocaleString('es-CO');
   if (r.comercio && !$('fBenef').value.trim()) $('fBenef').value = r.comercio;
+  if (r.transferencia && !$('fConcepto').value.trim()) $('fConcepto').value = 'Transferencia';
   if (r.iva && !num($('fIvaV').value)) $('fIvaV').value = r.iva.toLocaleString('es-CO');
   if (window.Trib) Trib.alLeerNit();
   if (r.fecha && $('fFecha').dataset.auto === '1') $('fFecha').value = r.fecha;
@@ -472,11 +498,16 @@ const seleccion = new Set();
 $('btnConfirmarPagado').onclick = async () => {
   if (!seleccion.size) return;
   const ahora = new Date().toISOString(); let total = 0;
+  const subsSel = [...new Set([...seleccion].map(id => (MOVS.find(x => x.id === id) || {}).subgrupo))];
   for (const id of seleccion) {
     const m = MOVS.find(x => x.id === id); if (!m) continue;
-    total += m.valor; await dbPut('movs', { ...m, estado: 'Pagado', fechaPago: hoy(), modificado: ahora, sincronizado: false });
+    total += netoMov(m); await dbPut('movs', { ...m, estado: 'Pagado', fechaPago: hoy(), modificado: ahora, sincronizado: false });
   }
-  if ($('chkIngresoPago').checked) {
+  // Operacionales: los anticipos pendientes se dan por legalizados con este reembolso.
+  if (subsSel.length === 1 && subsSel[0] === 'Operacional')
+    for (const a of fondo('Operacional').antPend) await dbPut('movs', { ...a, estado: 'Legalizado', modificado: ahora, sincronizado: false });
+  total = num($('fValorPago').value);
+  if ($('chkIngresoPago').checked && total > 0) {
     const subs = [...new Set([...seleccion].map(id => (MOVS.find(x => x.id === id) || {}).subgrupo).filter(Boolean))];
     await dbPut('movs', { id: nuevoId(), tipo: 'Ingreso', valor: total, concepto: 'Recobro Ismocol' + (subs.length === 1 ? ' ' + subs[0].toLowerCase() : '') + ' (' + seleccion.size + ' soportes)', fecha: hoy(),
       grupo: 'Ismocol', subgrupo: subs.length === 1 ? subs[0] : '', cuenta: chips('cCuentaPago'), cuentaDestino: '', estado: '', creado: ahora, modificado: ahora, sincronizado: false });
@@ -677,7 +708,7 @@ $('btnReiniciarSi').onclick = async () => {
 const filaMov = m => {
   const signo = m.tipo === 'Ingreso' ? '+' : m.tipo === 'Gasto' ? '−' : '';
   const color = m.tipo === 'Ingreso' ? 'verde' : m.tipo === 'Traslado' ? 'mut' : '';
-  const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : (m.grupo || '<span class="naranja">Sin clasificar</span>') + (m.grupo === 'Ismocol' && m.subgrupo ? ' ' + m.subgrupo.toLowerCase() : '') + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta;
+  const det = m.tipo === 'Traslado' ? m.cuenta + ' → ' + m.cuentaDestino : (m.grupo || '<span class="naranja">Sin clasificar</span>') + (m.grupo === 'Ismocol' && m.subgrupo ? ' ' + m.subgrupo.toLowerCase() : '') + (m.estado ? ' (' + m.estado + ')' : '') + ' · ' + m.cuenta + (netoMov(m) !== m.valor ? ' · pagado neto ' + money(netoMov(m)) : '');
   return '<div class="mov" data-id="' + m.id + '"><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + (m.porLeer ? '⏳ ' : m.revisar ? '⚠️ ' : '') + esc(m.concepto || m.beneficiario || m.tipo) +
     '</div><div class="mut">' + m.fecha.slice(8) + '/' + m.fecha.slice(5, 7) + ' · ' + det + (m.sincronizado ? '' : ' · ⏳') + '</div></div><div class="movDer"><b class="' + color + '">' + signo + money(m.valor).replace('−', '') + '</b>' + botonEditar(m.id) + '</div></div>';
 };
@@ -694,11 +725,13 @@ function pintarInicio() {
   const s = saldos(), mes = delMes(mesVista);
   $('kSaldo').textContent = money(CUENTAS.reduce((t, c) => t + s[c], 0));
   $('kCuentas').innerHTML = CUENTAS.map(c => '<div><span>' + c + '</span><b class="' + (s[c] < 0 ? 'rojo' : '') + '">' + money(s[c]) + '</b></div>').join('');
-  const g = mes.filter(m => m.tipo === 'Gasto').reduce((t, m) => t + m.valor, 0);
+  const g = mes.filter(m => m.tipo === 'Gasto').reduce((t, m) => t + netoMov(m), 0);
   const i = mes.filter(m => m.tipo === 'Ingreso').reduce((t, m) => t + m.valor, 0);
   $('kGastos').textContent = money(g); $('kIngresos').textContent = money(i);
   $('kBalance').textContent = money(i - g); $('kBalance').className = i - g < 0 ? 'rojo' : 'verde';
-  $('kIsmocol').textContent = money(porCobrar().reduce((t, m) => t + m.valor, 0));
+  $('kIsmocol').textContent = money(porCobrar().reduce((t, m) => t + netoMov(m), 0));
+  const fIsm = SUBS.reduce((t, sb) => t + Math.max(0, fondo(sb).saldo), 0), total = CUENTAS.reduce((t, c) => t + s[c], 0);
+  $('kPropio').textContent = fIsm ? 'De ese saldo, ' + money(fIsm) + ' es plata de Ismocol (anticipos sin gastar). Tuyo disponible: ' + money(total - fIsm) : '';
   const porG = GRUPOS.map(gr => [gr, mes.filter(m => m.tipo === 'Gasto' && m.grupo === gr).reduce((t, m) => t + m.valor, 0)]);
   const max = Math.max(1, ...porG.map(x => x[1]));
   $('barrasGrupo').innerHTML = '<span class="mut">Gastos del mes por grupo</span>' + porG.map(([gr, v]) =>
@@ -747,11 +780,21 @@ function pintarMovs() {
 }
 $('buscar').oninput = pintarMovs;
 
+function pintarFondo(sub) {
+  const f = fondo(sub), fila = (t, v, c) => '<tr' + (c ? ' class="' + c + '"' : '') + '><td>' + t + '</td><td class="v">' + v + '</td></tr>';
+  $('fTitulo').textContent = 'Fondo ' + (sub ? sub.toLowerCase() : 'Ismocol (todos)');
+  $('fondoTabla').innerHTML = fila('Anticipos recibidos', money(f.anticipos)) + fila('Reembolsos recibidos', money(f.reembolsos)) + fila('Gastado (neto pagado)', '−' + money(f.gastado)) +
+    fila(f.saldo >= 0 ? 'Saldo disponible del fondo' : 'Gastaste de más: Ismocol te debe', money(Math.abs(f.saldo)), 'tot');
+  $('fondoNota').textContent = (sub === 'Caja menor' ? 'Debe cuadrar con el efectivo de la caja + lo que tengas en la cuenta del fondo. ' : '') +
+    'Por legalizar: ' + money(f.porLegalizar) + (f.anticiposPend && sub !== 'Caja menor' ? ' · anticipos sin legalizar: ' + money(f.anticiposPend) : '') + '.';
+  $('listaAnticipos').innerHTML = f.lista.length ? ordenar(f.lista.slice()).map(filaMov).join('') : '<p class="mut">Sin anticipos registrados.</p>';
+}
 function pintarIsmocol() {
   const sub = chips('filtroSub');
   const pc = ordenar(porCobrar(sub));
   for (const id of [...seleccion]) if (!pc.find(m => m.id === id)) seleccion.delete(id);
-  $('iPor').textContent = money(pc.reduce((t, m) => t + m.valor, 0));
+  $('iPor').textContent = money(pc.reduce((t, m) => t + netoMov(m), 0));
+  pintarFondo(sub);
   const sc = ordenar(sinClasificar());
   $('avisoSinClasificar').classList.toggle('oculto', !sc.length);
   $('listaSinClasificar').innerHTML = sc.map(filaMov).join('');
@@ -760,7 +803,12 @@ function pintarIsmocol() {
   $('listaPorCobrar').innerHTML = pc.length ? pc.map(m => '<div class="mov"><label class="check" style="margin:0;flex:1;min-width:0"><input type="checkbox" data-sel="' + m.id + '"' +
     (seleccion.has(m.id) ? ' checked' : '') + '><div class="izq"><div>' + (m.tieneFoto ? '📎 ' : '') + esc(m.concepto || m.beneficiario || 'Gasto') + '</div><div class="mut">' + m.fecha + ' · ' + m.cuenta + (m.centroCosto ? ' · CC ' + esc(m.centroCosto) : '') + '</div></div></label><div class="movDer"><b>' + money(m.valor) + '</b>' + botonEditar(m.id) + '</div></div>').join('')
     : '<p class="mut">Nada pendiente por cobrar' + (sub ? ' en ' + sub.toLowerCase() : '') + '.</p>';
-  const tSel = pc.filter(m => seleccion.has(m.id)).reduce((t, m) => t + m.valor, 0);
+  const tSel = pc.filter(m => seleccion.has(m.id)).reduce((t, m) => t + netoMov(m), 0);
+  const subsSel = [...new Set(pc.filter(m => seleccion.has(m.id)).map(m => m.subgrupo))];
+  const antOp = subsSel.length === 1 && subsSel[0] === 'Operacional' ? fondo('Operacional').anticiposPend : 0;
+  if (document.activeElement !== $('fValorPago')) $('fValorPago').value = Math.max(0, tSel - antOp).toLocaleString('es-CO');
+  $('notaPago').textContent = antOp ? 'Gastos ' + money(tSel) + ' − anticipos ' + money(antOp) + ' = ' + money(tSel - antOp) +
+    (tSel - antOp < 0 ? ' (te sobró anticipo: lo devuelves a Ismocol)' : '') + '. Los anticipos quedan legalizados.' : '';
   $('iSelTxt').textContent = seleccion.size ? '· ' + seleccion.size + ' seleccionados (' + money(tSel) + ')' : '';
   $('formPagado').classList.toggle('oculto', !seleccion.size);
   const pag = ordenar(MOVS.filter(m => esGastoIsmocol(m) && m.estado === 'Pagado' && (!sub || m.subgrupo === sub))).slice(0, 15);

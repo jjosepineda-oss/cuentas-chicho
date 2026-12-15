@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Cuentas Chicho</title>
-<link rel="stylesheet" href="estilos.css?v=1.6.0">
+<link rel="stylesheet" href="estilos.css?v=1.7.0">
 </head>
 <body>
 
@@ -38,6 +38,7 @@
     <span class="mut">Saldo total</span>
     <b class="grande" id="kSaldo">$0</b>
     <div class="cuentas" id="kCuentas"></div>
+    <p class="mut" id="kPropio"></p>
   </div>
   <div class="card kpis">
     <div class="kpi"><span>Gastos del mes</span><b id="kGastos">$0</b></div>
@@ -58,7 +59,8 @@
   </div>
   <button class="sec" id="btnImportar">🏦 Importar del banco / Apple Pay</button>
   <div class="fila">
-    <button class="sec" id="btnDigitar">✍️ Digitar</button>
+    <button class="sec" id="btnDigitar">➖ Gasto</button>
+    <button class="sec" id="btnIngreso">➕ Ingreso</button>
     <button class="sec" id="btnTraslado">🔁 Traslado</button>
   </div>
 
@@ -93,7 +95,14 @@
   <div class="chips" id="filtroSub">
     <div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div><div class="chip" data-v="">Todos</div>
   </div>
-  <div class="card kpis" style="margin-top:10px">
+  <div class="card" style="margin-top:10px">
+    <b id="fTitulo">Fondo</b>
+    <table class="tabla" id="fondoTabla"></table>
+    <p class="mut" id="fondoNota"></p>
+    <button id="btnAnticipo">💵 Registrar anticipo / fondo</button>
+    <details><summary>Anticipos y reembolsos recibidos</summary><div id="listaAnticipos"></div></details>
+  </div>
+  <div class="card kpis">
     <div class="kpi"><span>Por cobrar</span><b id="iPor" class="naranja">$0</b></div>
     <div class="kpi"><span>Pagado (este mes)</span><b id="iPag" class="verde">$0</b></div>
   </div>
@@ -109,6 +118,8 @@
     <label>¿A qué cuenta entró el pago?</label>
     <div class="chips" id="cCuentaPago"><div class="chip" data-v="Efectivo">Efectivo</div><div class="chip on" data-v="Bancolombia">Bancolombia</div><div class="chip" data-v="Nequi">Nequi</div></div>
     <label class="check"><input type="checkbox" id="chkIngresoPago" checked> Registrar el ingreso del pago</label>
+    <label>Valor que entró</label><input id="fValorPago" class="dinero" inputmode="numeric">
+    <p class="mut" id="notaPago"></p>
     <button class="ok" id="btnConfirmarPagado">Confirmar</button>
   </div>
   <h2>Legalizar con PDF</h2>
@@ -215,9 +226,16 @@
     <div id="bloqueGrupo">
       <label>Grupo</label>
       <div class="chips" id="cGrupo"><div class="chip on" data-v="Personal">Personal</div><div class="chip" data-v="Casa">Casa</div><div class="chip" data-v="Ismocol">Ismocol</div></div>
-      <div id="bloqueIsmocol" class="oculto">
-        <label>Tipo de gasto Ismocol</label>
+      <div id="bloqueSub" class="oculto">
+        <label>Fondo de Ismocol</label>
         <div class="chips" id="cSub"><div class="chip on" data-v="Caja menor">Caja menor</div><div class="chip" data-v="Operacional">Operacional</div></div>
+        <div id="bloqueIngIsm" class="oculto">
+          <label>Este ingreso es</label>
+          <div class="chips" id="cIngIsm"><div class="chip on" data-v="Anticipo">Anticipo / fondo</div><div class="chip" data-v="Reembolso">Reembolso de una legalización</div></div>
+          <label class="check" id="lblLegalizado"><input type="checkbox" id="chkLegalizado"> Anticipo ya legalizado</label>
+        </div>
+      </div>
+      <div id="bloqueIsmocol" class="oculto">
         <label>Centro de costo *</label>
         <input id="fCentro" list="listaCentros" autocapitalize="characters" placeholder="Elige de la lista o escríbelo">
         <datalist id="listaCentros"></datalist>
@@ -338,13 +356,13 @@
 
 <div id="toast"></div>
 
-<script src="lector.js?v=1.6.0"></script>
+<script src="lector.js?v=1.7.0"></script>
 <script src="xlsx.mini.min.js" defer></script>
-<script src="impuestos.js?v=1.6.0"></script>
-<script src="legalizacion.js?v=1.6.0"></script>
-<script src="app.js?v=1.6.0"></script>
-<script src="legalizar.js?v=1.6.0"></script>
-<script src="importar.js?v=1.6.0"></script>
-<script src="ismocol.js?v=1.6.0"></script>
+<script src="impuestos.js?v=1.7.0"></script>
+<script src="legalizacion.js?v=1.7.0"></script>
+<script src="app.js?v=1.7.0"></script>
+<script src="legalizar.js?v=1.7.0"></script>
+<script src="importar.js?v=1.7.0"></script>
+<script src="ismocol.js?v=1.7.0"></script>
 </body>
 </html>

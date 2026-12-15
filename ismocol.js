@@ -116,6 +116,7 @@ function pintarPla() {
 async function abrirPlanilla() {
   const sub = chips('filtroSub'); if (sub) chips('cPlaTipo', sub);
   if (!$('plaFecha').value) $('plaFecha').value = hoy();
+  if (chips('cPlaTipo') === 'Operacional' && !num($('plaAnticipos').value)) { const a = fondo('Operacional').anticiposPend; if (a) $('plaAnticipos').value = a.toLocaleString('es-CO'); }
   plaSel = new Set(seleccion.size ? [...seleccion] : gastosPla().map(m => m.id));
   $('hojaPla').classList.remove('oculto'); await pintarFormato(); pintarPla();
 }

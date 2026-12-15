@@ -98,16 +98,24 @@
     return '';
   }
 
+  // Nombre del proveedor / beneficiario. En comprobantes de transferencia o pago (Bancolombia, Nequi, Daviplata)
+  // el nombre va después de una etiqueta ("Para", "Destinatario", "Pagaste a"...). Las frases de estado
+  // ("¡Transferencia exitosa!", "Pago aprobado") nunca son nombre.
+  const ESTADO = /exitos|aprobad|realizad|completad|\blisto\b|rechazad|pendiente|en proceso|^\W*(transferencia|env[ií]o|pago|compra|transacci[oó]n|comprobante|recibo|detalle|resumen)\b/i;
+  const ETIQUETA = /^\s*(?:para|destinatario|nombre del destinatario|nombre del beneficiario|beneficiario|le enviaste a|enviaste a|enviado a|pagaste a|pago a|comercio|establecimiento|convenio|empresa|raz[oó]n social)\s*:?\s*(.*)$/i;
+  const NO_NOMBRE = /^\s*(ahorros|corriente|cuenta|nequi|daviplata|bancolombia|banco|\*+\s*\d+|\d[\d\s*.-]*|\$.*|cop\b.*)\s*$/i;
   function leerComercio(lineas) {
-    // Comprobantes de transferencia: "Para <nombre>"
     for (let i = 0; i < lineas.length; i++) {
-      const m = lineas[i].match(/^\s*para\s*:?\s*(.*)$/i);
-      if (m) return (m[1] || lineas[i + 1] || '').trim().slice(0, 40);
+      const m = lineas[i].match(ETIQUETA);
+      if (!m) continue;
+      const cand = [m[1], lineas[i + 1], lineas[i + 2]].map(x => (x || '').trim()).find(x => x.length >= 3 && /[a-záéíóúñ]{3}/i.test(x) && !NO_NOMBRE.test(x) && !ESTADO.test(x) && !ETIQUETA.test(x));
+      if (cand) return cand.replace(/\s+/g, ' ').slice(0, 40);
     }
-    const ruido = /nit|factura|fecha|hora|caja|cajero|tel|dir|calle|carrera|cra|cl\.?\s|régimen|regimen|resoluci|iva|www|http|@|\d{5,}|comprobante|recibo|tiquete|pos|^\W*$/i;
-    const l = lineas.find(x => x.trim().length >= 3 && /[a-záéíóúñ]{3}/i.test(x) && !ruido.test(x));
+    const ruido = /nit|factura|fecha|hora|caja|cajero|tel|dir|calle|carrera|cra|cl\.?\s|régimen|regimen|resoluci|iva|www|http|@|\d{5,}|comprobante|recibo|tiquete|pos|valor|monto|costo|referencia|n[uú]mero|producto|origen|destino|tipo de|cuenta|\d{1,2}:\d{2}|\b\d{1,2}\s*(de\s*)?(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*\b|^\W*$/i;
+    const l = lineas.find(x => x.trim().length >= 3 && /[a-záéíóúñ]{3}/i.test(x) && !ruido.test(x) && !ESTADO.test(x) && !/[¡!]/.test(x) && !NO_NOMBRE.test(x));
     return l ? l.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
   }
+  const esTransferencia = t => /transferencia|env[ií]o (de dinero|exitoso)|enviaste|le enviaste|producto destino|transf\./i.test(t);
 
   function leerRecibo(texto) {
     const t = String(texto || '').replace(/\r/g, '');
@@ -122,6 +130,7 @@
       factura: leerFactura(t),
       ...(() => { const x = leerIvaSubtotal(lineas); return { iva: x.iva, subtotal: x.subtotal }; })(),
       cuenta: leerCuenta(t),
+      transferencia: esTransferencia(t),
       ingreso: /te\s*(envi|lleg|recib)|recibiste|abono\s*recibido|consignaci[oó]n\s*recibida/i.test(t)
     };
   }

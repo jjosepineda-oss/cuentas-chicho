@@ -70,6 +70,7 @@ button.editar { width:auto; margin:0; padding:7px 10px; font-size:15px; backgrou
   #reporte { position:static; padding:0; } .noImprimir { display:none !important; }
 }
 
+.tabla { width:100%; border-collapse:collapse; margin:6px 0; font-size:14px; } .tabla td { padding:3px 0; } .tabla td.v { text-align:right; } .tabla tr.tot td { border-top:1px solid var(--line); font-weight:700; padding-top:6px; }
 .impRes { background:#0e1830; border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin-top:8px; font-size:13px; }
 .impRes table { width:100%; border-collapse:collapse; } .impRes td { padding:2px 0; } .impRes td.v { text-align:right; }
 .impRes .nota { color:#c9a54a; font-size:12px; margin-top:4px; }
