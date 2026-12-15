@@ -1,13 +1,14 @@
 // Cuentas Chicho — fase 1. Todo se guarda en el teléfono (IndexedDB) y, si está configurada,
 // se copia a una hoja de Google privada. No hay datos personales en este código.
 'use strict';
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const CUENTAS = ['Efectivo', 'Bancolombia', 'Nequi'];
 const GRUPOS = ['Personal', 'Casa', 'Ismocol'];
 const SUBS = ['Caja menor', 'Operacional'];
 const ultimoSub = () => { try { return localStorage.getItem('ultimoSub') || 'Caja menor'; } catch (e) { return 'Caja menor'; } };
 
 const $ = id => document.getElementById(id);
+const URL_SERVICIO = 'https://script.google.com/macros/s/AKfycbylcGs9Ea8irM4py16ywFYznuhJda4sqCFIcyShWAixfPDVJ1iySleEZqFn0kDYRAdnMA/exec';
 const money = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n || 0)).toLocaleString('es-CO');
 const num = s => Number(String(s || '').replace(/\D/g, '')) || 0;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,6 +63,7 @@ async function cargar() {
   CONF.plantillas = await cfg('plantillas', []);
   CONF.recurrentes = await cfg('recurrentes', []);
   CONF.sync = await cfg('sync', { url: '', token: '' });
+  if (!CONF.sync.url) CONF.sync.url = URL_SERVICIO; // la dirección no es secreta; la clave sí
   CONF.borrados = await cfg('borrados', []);
   CONF.ultimoSync = await cfg('ultimoSync', '');
   CONF.ultimoRespaldo = await cfg('ultimoRespaldo', '');
@@ -643,6 +645,17 @@ async function sincronizar(manual) {
       const act = await dbGet('movs', m.id); if (act) { act.fotoSubida = true; await dbPut('movs', act); }
     }
     await llamarServicio({ accion: 'config', config: { saldos: CONF.saldos, plantillas: CONF.plantillas, recurrentes: CONF.recurrentes } });
+    // Bajar lo que esté en la hoja y no tenga el teléfono (registros cargados desde otro lado o desde otro equipo).
+    const j = await llamarServicio({ accion: 'todo' }), locales = new Map((await dbTodos('movs')).map(m => [m.id, m]));
+    let bajados = 0;
+    for (const m of j.movs || []) {
+      if (!m.id || CONF.borrados.includes(m.id)) continue;
+      const act = locales.get(m.id);
+      if (!act || (act.sincronizado !== false && (m.modificado || '') > (act.modificado || ''))) {
+        await dbPut('movs', { ...m, valor: Number(m.valor) || 0, sincronizado: true, fotoSubida: !!m.tieneFoto }); bajados++;
+      }
+    }
+    if (bajados) { await cargar(); pintar(); }
     CONF.ultimoSync = new Date().toISOString(); await setCfg('ultimoSync', CONF.ultimoSync);
     await cargar(); if (manual) toast('Sincronizado con tu hoja de Google');
   } catch (e) {
@@ -651,10 +664,11 @@ async function sincronizar(manual) {
   } finally { sincronizando = false; pintarEstadoSync(); }
 }
 function pintarEstadoSync(txt) {
+  $('btnConectar').classList.toggle('oculto', !!CONF.sync.token);
   const el = $('estadoSync'), pend = MOVS.filter(m => !m.sincronizado).length + CONF.borrados.length;
   el.className = 'pildora';
   if (txt) el.textContent = txt;
-  else if (!CONF.sync.url) { el.textContent = 'Solo en el teléfono'; }
+  else if (!CONF.sync.token) { el.textContent = '⚠️ Sin conectar'; el.classList.add('pend'); }
   else if (!navigator.onLine) { el.textContent = 'Sin señal · ' + pend + ' pendientes'; el.classList.add('pend'); }
   else if (pend) { el.textContent = pend + ' por subir'; el.classList.add('pend'); }
   else { el.textContent = '✓ Sincronizado'; el.classList.add('ok'); }
@@ -976,3 +990,37 @@ $('btnCuadrar').onclick = async () => {
     grupo: 'Personal', subgrupo: '', cuenta: c, cuentaDestino: '', estado: '', revisar: false, origen: 'cuadre', creado: ahora, modificado: ahora, sincronizado: false });
   await cargar(); pintar(); infoCuadre(); toast('✅ ' + c + ' cuadrada con un ajuste de ' + money(Math.abs(dif))); sincronizar();
 };
+
+// ---------------- Conectar con Google sin copiar la clave ----------------
+// La app pide la conexión, llega un correo a tu cuenta de Google, tocas "Sí, conectar" y la app recibe la clave sola.
+async function servicioSinClave(cuerpo) {
+  const r = await fetch(CONF.sync.url || URL_SERVICIO, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(cuerpo) });
+  const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Respuesta inválida'); return j;
+}
+let esperandoVinculo = null;
+async function esperarVinculo(id) {
+  esperandoVinculo = id; localStorage.setItem('vinculo', JSON.stringify({ id, t: Date.now() }));
+  $('btnConectar').textContent = '📧 Revisa tu correo y toca "Sí, conectar mi teléfono"…';
+  const fin = Date.now() + 15 * 60 * 1000;
+  while (esperandoVinculo === id && Date.now() < fin) {
+    await new Promise(r => setTimeout(r, 4000));
+    if (document.hidden) continue;
+    try {
+      const j = await servicioSinClave({ accion: 'estadoVinculo', id });
+      if (j.aprobado) {
+        CONF.sync = { url: CONF.sync.url || URL_SERVICIO, token: j.token }; await setCfg('sync', CONF.sync);
+        localStorage.removeItem('vinculo'); esperandoVinculo = null;
+        toast('✅ Conectada con tu Google'); pintarAjustes(); await sincronizar(true); return;
+      }
+    } catch (e) { if (/venci/.test(e.message)) break; }
+  }
+  localStorage.removeItem('vinculo'); esperandoVinculo = null;
+  $('btnConectar').textContent = '🔌 Conectar con Google (tus datos están solo en este teléfono)';
+}
+$('btnConectar').onclick = async () => {
+  if (!navigator.onLine) return toast('Necesitas internet para conectar');
+  if (esperandoVinculo) return toast('Ya te envié el correo: ábrelo y toca "Sí, conectar"');
+  try { const j = await servicioSinClave({ accion: 'vincular' }); toast('📧 Te envié un correo a tu cuenta de Google'); esperarVinculo(j.id); }
+  catch (e) { toast('No se pudo pedir la conexión: ' + e.message); }
+};
+setTimeout(() => { try { const v = JSON.parse(localStorage.getItem('vinculo') || 'null'); if (v && Date.now() - v.t < 15 * 60 * 1000 && !(CONF.sync && CONF.sync.token)) esperarVinculo(v.id); } catch (e) {} }, 2500);
